@@ -53,8 +53,8 @@ function Data({ state, children }) {
 function Field({ label, children, ...props }) {
   return <label>{label}{children || <input {...props} />}</label>;
 }
-function Methods() {
-  return <Field label="Payment method"><select name="method">{methods.map((method) => <option key={method}>{method}</option>)}</select></Field>;
+function Methods({ value }) {
+  return <Field label="Payment method"><select name="method" defaultValue={value || 'Cash'}>{methods.map((method) => <option key={method}>{method}</option>)}</select></Field>;
 }
 function Amount(props) {
   return <Field inputMode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" placeholder="0.00" {...props} />;
@@ -83,6 +83,7 @@ function SignIn({ onSignIn }) {
         <Status {...action} />
         <button className="primary" disabled={action.busy}>Sign in</button>
       </form>
+      <p><a href="https://karurflowershop.vercel.app/forgot-password">Recover your shop password</a></p>
     </section>
   </main>;
 }
@@ -91,44 +92,113 @@ function Brand() {
   return <div className="brand"><strong>Midhunya’s Petals</strong><span>Billing · Karur</span></div>;
 }
 
-function NewBill({ onCreated }) {
-  const [kind, setKind] = useState('cash');
-  const [lines, setLines] = useState(() => [emptyLine()]);
+function NewBillScreen({ onCreated, online }) {
+  const [selected, setSelected] = useState(null);
+  const [revision, setRevision] = useState(0);
+  const [reset, setReset] = useState(0);
+  const state = useLoad('/drafts', revision);
+  const action = useSubmit();
+  const reload = () => setRevision((value) => value + 1);
+  const open = (draft) => { setSelected(draft); setReset((value) => value + 1); };
+  return <>
+    <details className="card">
+      <summary>Saved drafts</summary>
+      <Data state={state}>{(saved) => saved.length ? <ul className="listing">{saved.map((draft) => (
+        <li key={draft.id}>
+          <div><strong>{draft.body.customerName || 'Draft bill'}</strong><br />
+            <time dateTime={draft.updatedAt}>{new Date(draft.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</time>
+          </div>
+          <div className="actions">
+            <button onClick={() => open(draft)}>Open</button>
+            <button disabled={action.busy || !online} onClick={() => {
+              if (!window.confirm('Discard this saved draft?')) return;
+              action.run(async () => {
+                await api('/drafts/' + draft.id, { method: 'DELETE', body: { version: draft.version } });
+                if (selected?.id === draft.id) open(null);
+                reload();
+              }, 'Draft discarded.');
+            }}>Discard</button>
+          </div>
+        </li>
+      ))}</ul> : <p>No saved drafts.</p>}</Data>
+      <Status {...action} />
+      {selected && <button onClick={() => open(null)}>Start another bill</button>}
+    </details>
+    <NewBill key={reset} savedDraft={selected} onCreated={onCreated} online={online} onSaved={reload} />
+  </>;
+}
+
+function NewBill({ onCreated, savedDraft, online, onSaved }) {
+  const initial = savedDraft?.body || {};
+  const [kind, setKind] = useState(initial.kind || 'cash');
+  const [lines, setLines] = useState(() => initial.lines?.map((line) => ({ ...line, key: crypto.randomUUID() })) || [emptyLine()]);
   const [search, setSearch] = useState('');
-  const [customerId, selectCustomer] = useState('');
-  const [requestId] = useState(() => crypto.randomUUID());
+  const [customerId, selectCustomer] = useState(initial.customerId || '');
+  const [requestId] = useState(() => savedDraft?.id || crypto.randomUUID());
+  const [version, setVersion] = useState(savedDraft?.version || 0);
+  const [queued, setQueued] = useState(null);
+  const form = React.useRef(null);
   const customers = useLoad('/customers?' + params({ search }));
   const products = useLoad('/products');
   const action = useSubmit();
   const replace = (key, values) => setLines((current) => current.map((line) => line.key === key ? { ...line, ...values } : line));
   const total = lines.reduce((sum, line) => sum + Number(line.quantity) * Math.round(Number(line.rate) * 100), 0);
 
+  function formFields() {
+    const { confirmDuplicate, ...fields } = Object.fromEntries(new FormData(form.current));
+    return { ...fields, customerId, confirmDuplicate: confirmDuplicate === 'on', kind,
+      lines: lines.map(({ key, ...line }) => line) };
+  }
+
+  async function persist(snapshot) {
+    const result = await api('/drafts/' + requestId, { method: 'PUT', body: { version, body: snapshot } });
+    setVersion(result.version);
+    setQueued(null);
+    onSaved();
+  }
+
+  const previousOnline = React.useRef(online);
+  useEffect(() => {
+    const reconnected = online && !previousOnline.current;
+    previousOnline.current = online;
+    if (reconnected && queued) action.run(() => persist(queued), 'Offline draft synced.');
+  }, [online, queued]);
+
+  useEffect(() => {
+    if (!queued) return;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [queued]);
+
   function submit(event) {
     event.preventDefault();
-    const { confirmDuplicate, ...fields } = Object.fromEntries(new FormData(event.currentTarget));
+    const body = formFields();
     action.run(async () => {
       const bill = await api('/invoices', {
-        method: 'POST', body: { ...fields, customerId, confirmDuplicate: confirmDuplicate === 'on',
-          kind, requestId, lines: lines.map(({ key, quantity, ...line }) => ({ ...line, quantity: Number(quantity) })),
+        method: 'POST', body: { ...body, requestId, draftVersion: version,
+          lines: body.lines.map((line) => ({ ...line, quantity: Number(line.quantity) })),
         },
       });
       onCreated(bill);
     });
   }
 
-  return <form className="split" onSubmit={submit}>
+  return <form ref={form} className="split draft-form" onSubmit={submit}>
     <div className="stack">
       <section className="card">
         <h2>Customer</h2>
         <Field label="Search name or phone" value={search} onChange={(event) => { setSearch(event.target.value); selectCustomer(''); }} maxLength={100} />
         <Field label="Customer record"><select value={customerId} onChange={(event) => selectCustomer(event.target.value)}>
           <option value="">New customer</option>
+          {customerId && !customers.data?.some((customer) => customer.id === customerId) &&
+            <option value={customerId}>Saved customer</option>}
           {(customers.data || []).map((customer) => <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone}</option>)}
         </select></Field>
         {customers.error && <Status error={customers.error} />}
         {!customerId && <>
-          <div className="grid"><Field label="Name" name="customerName" maxLength={100} required /><Field label="Phone" name="customerPhone" type="tel" maxLength={30} required /></div>
-          <label className="check"><input type="checkbox" name="confirmDuplicate" />Create a separate record if this phone is already on file</label>
+          <div className="grid"><Field label="Name" name="customerName" defaultValue={initial.customerName} maxLength={100} required /><Field label="Phone" name="customerPhone" defaultValue={initial.customerPhone} type="tel" maxLength={30} required /></div>
+          <label className="check"><input type="checkbox" name="confirmDuplicate" defaultChecked={initial.confirmDuplicate} />Create a separate record if this phone is already on file</label>
         </>}
       </section>
       <section className="card">
@@ -150,17 +220,26 @@ function NewBill({ onCreated }) {
     </div>
     <section className="card sticky">
       <h2>Payment</h2>
-      <Field label="Bill date" name="billDate" type="date" defaultValue={today()} max={today()} required />
+      <Field label="Bill date" name="billDate" type="date" defaultValue={initial.billDate || today()} max={today()} required />
       <Field label="Bill type"><select value={kind} onChange={(event) => setKind(event.target.value)}><option value="cash">Cash bill</option><option value="credit">Credit bill</option></select></Field>
       {kind === 'credit' && <div className="grid">
-        <Field label="Due date" name="dueDate" type="date" required />
-        <Amount label="Initial payment (₹)" name="initialPayment" defaultValue="0.00" required />
+        <Field label="Due date" name="dueDate" type="date" defaultValue={initial.dueDate} required />
+        <Amount label="Initial payment (₹)" name="initialPayment" defaultValue={initial.initialPayment || '0.00'} required />
       </div>}
-      <Methods />
-      <Field label="Notes"><textarea name="notes" maxLength={800} /></Field>
+      <Methods value={initial.method} />
+      <Field label="Notes"><textarea name="notes" maxLength={800} defaultValue={initial.notes} /></Field>
       <div className="total"><span>Estimated total</span><strong>{display(total)}</strong></div>
       <Status {...action} />
-      <button className="primary" disabled={action.busy}>Finalize bill</button>
+      {queued && <p role="status">Draft queued in this tab. Keep it open until the draft syncs.</p>}
+      <div className="actions">
+        <button className="primary" disabled={action.busy || !online || Boolean(queued)}>Finalize bill</button>
+        <button type="button" disabled={action.busy} onClick={() => {
+          const snapshot = formFields();
+          if (!online) { setQueued(snapshot); return; }
+          action.run(() => persist(snapshot), 'Draft saved.');
+        }}>Save draft</button>
+        {queued && <button type="button" onClick={() => setQueued(null)}>Clear queued save</button>}
+      </div>
     </section>
   </form>;
 }
@@ -251,10 +330,34 @@ function Customers({ credit, onSelect }) {
   const [page, setPage] = useState(1);
   const [customer, setCustomer] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const action = useSubmit();
   const state = useLoad('/customers?' + params({ search, page, outstanding: credit ? 'true' : '' }), revision);
   if (customer) return <Customer customer={customer} credit={credit} onSelect={onSelect}
     close={() => { setCustomer(null); setRevision(revision + 1); }} />;
   return <section className="card">
+    {!credit && <details>
+      <summary>Add a customer</summary>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const { confirmDuplicate, ...fields } = Object.fromEntries(new FormData(form));
+        action.run(async () => {
+          const record = await api('/customers', { method: 'POST', body: { ...fields, requestId, confirmDuplicate: confirmDuplicate === 'on' } });
+          form.reset();
+          setRequestId(crypto.randomUUID());
+          setCustomer(record);
+        });
+      }}>
+        <div className="grid">
+          <Field label="Customer name" name="name" required maxLength={100} />
+          <Field label="Phone" name="phone" type="tel" required maxLength={30} />
+        </div>
+        <label className="check"><input type="checkbox" name="confirmDuplicate" />Create a separate record if this phone is already on file</label>
+        <Status {...action} />
+        <button type="submit" className="primary" disabled={action.busy}>Add customer</button>
+      </form>
+    </details>}
     <Field label="Search customers" value={search} maxLength={100} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
     <Data state={state}>{(all) => <>
       {!all.length ? <p>No customers found.</p> : <div className="table-wrap"><table>
@@ -525,7 +628,7 @@ function Workspace({ session, signOut }) {
       </div>
       {invoice ? <Invoice id={invoice} back={() => setInvoice(null)} /> : <>
         {view === 'Dashboard' && <Report dashboard onSelect={onSelect} revision={revision} />}
-        {view === 'New Bill' && <NewBill onCreated={(bill) => { setInvoice(bill.id); setView('Bill History'); setRevision(revision + 1); }} />}
+        {view === 'New Bill' && <NewBillScreen online={online} onCreated={(bill) => { setInvoice(bill.id); setView('Bill History'); setRevision(revision + 1); }} />}
         {view === 'Customers' && <Customers key="all" onSelect={onSelect} />}
         {view === 'Credit & Balance' && <Customers key="credit" credit onSelect={onSelect} />}
         {view === 'Bill History' && <History onSelect={onSelect} />}

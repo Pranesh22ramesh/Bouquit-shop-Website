@@ -79,6 +79,12 @@ async function main() {
     await page.getByLabel('Phone', { exact: true }).fill('+919' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'));
     await page.getByLabel('Particulars').fill('Hand Bouquet');
     await page.getByLabel(/Rate/).fill('75.25');
+    await page.context().setOffline(true);
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await page.getByText(/Draft queued in this tab/).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Finalize bill' }).isDisabled(), true);
+    await page.context().setOffline(false);
+    await page.getByText('Offline draft synced.').waitFor();
     await capture('billing-new-invoice-1440');
     await page.getByRole('button', { name: 'Finalize bill' }).click();
     await page.getByRole('heading', { name: /MP-.*Paid/ }).waitFor();
@@ -89,7 +95,7 @@ async function main() {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor();
     assert.deepEqual(failures, []);
-    console.log('Edge verified 15 public viewports, quote preview, owner sign-in, dashboard, cash bill, PDF download and sign-out.');
+    console.log('Edge verified 15 public viewports, quote preview, owner sign-in, dashboard, offline draft sync, cash bill, PDF download and sign-out.');
   } finally {
     await browser.close();
   }

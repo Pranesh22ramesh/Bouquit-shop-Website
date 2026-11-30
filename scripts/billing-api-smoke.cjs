@@ -147,6 +147,41 @@ test('customer statements and combined exports agree with the ledger', async () 
   assert.equal((await request('/api/billing-integration/jobs', { method: 'POST' })).status, 403);
 });
 
+test('draft saves are versioned, safe to retry and consumed when invoiced', async () => {
+  const id = randomUUID();
+  const endpoint = '/api/billing/drafts/' + id;
+  const save = (version, body) => request(endpoint, { method: 'PUT', cookie: ownerCookie, body: { version, body } });
+  const data = { kind: 'cash', customerId: customer, billDate: today, method: 'UPI',
+    lines: [{ name: 'Draft bouquet', quantity: '1', rate: '75.00' }] };
+  const first = await save(0, data);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.version, 1);
+  assert.equal((await save(0, data)).body.version, 1);
+  assert.equal((await save(0, { ...data, notes: 'Different device' })).status, 409);
+  const next = await save(1, { ...data, notes: 'Updated draft' });
+  assert.equal(next.body.version, 2);
+  const body = { ...data, requestId: id, draftVersion: 1, lines: [{ ...data.lines[0], quantity: 1 }] };
+  const finalize = (payload) => request('/api/billing/invoices', { method: 'POST', body: payload, cookie: ownerCookie });
+  assert.equal((await finalize(body)).status, 409);
+  const bill = await finalize({ ...body, draftVersion: 2, notes: 'Updated draft' });
+  assert.equal(bill.status, 200);
+  assert.equal(bill.body.total, 7500);
+  assert.ok(!(await request('/api/billing/drafts', { cookie: ownerCookie })).body.some((item) => item.id === id));
+  assert.equal((await save(2, data)).status, 409);
+});
+
+test('customer registration preserves distinct records and handles retries', async () => {
+  const create = (body) => request('/api/billing/customers', { method: 'POST', body, cookie: ownerCookie });
+  const input = { name: 'Synthetic Contact', phone: '+918' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0'), requestId: randomUUID() };
+  const [first, retry] = await Promise.all([create(input), create(input)]);
+  assert.equal(first.status, 200);
+  assert.equal(retry.body.id, first.body.id);
+  assert.equal((await create({ ...input, name: 'Second Contact', requestId: randomUUID() })).status, 409);
+  const separate = await create({ ...input, name: 'Second Contact', requestId: randomUUID(), confirmDuplicate: true });
+  assert.equal(separate.status, 200);
+  assert.notEqual(separate.body.id, first.body.id);
+});
+
 test('logout revokes the billing session immediately', async () => {
   assert.equal((await request('/api/billing/session', { method: 'DELETE', cookie: ownerCookie })).status, 200);
   assert.equal((await request('/api/billing/invoices', { cookie: ownerCookie })).status, 401);

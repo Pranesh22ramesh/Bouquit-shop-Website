@@ -12,6 +12,7 @@ const { loginValidators } = require('../controllers/authController');
 const { checkCredentials } = require('../services/authService');
 const { countOwnerAttempt, hasOwnerFactor, ownerOnly, verifyOwnerFactor } = require('../services/ownerAuthService');
 const billing = require('../services/billingService');
+const drafts = require('../services/billingDraftService');
 const { invoicePdf, statementPdf } = require('../services/invoicePdf');
 const whatsapp = require('../services/whatsappService');
 
@@ -86,7 +87,14 @@ router.delete('/session', query(), asyncHandler(async (req, res) => {
   res.clearCookie(cookieName, cookie).json({ ok: true });
 }));
 
+router.get('/drafts', query(), route(({ user }) => drafts.listDrafts(user.id)));
+router.put('/drafts/:id', id('version', 'body'), route(({ user, params, body }) =>
+  drafts.saveDraft(user.id, params.id, body.version, body.body)));
+router.delete('/drafts/:id', id('version'), route(({ user, params, body }) =>
+  drafts.discardDraft(user.id, params.id, body.version)));
+
 router.get('/customers', query('search', 'page', 'outstanding'), route(({ query }) => billing.customers(query.search, query.page, query.outstanding)));
+router.post('/customers', fields('name', 'phone', 'confirmDuplicate', 'requestId'), route(({ body, user }) => billing.createCustomer(body, user.id)));
 router.post('/customers/:id/whatsapp', authIpLimiter, id('decision', 'code'), route(({ params, body, user }) =>
   whatsapp.consent(params.id, body.decision, user.id, async () => {
     await countOwnerAttempt(user.email);
@@ -122,7 +130,7 @@ router.get('/invoices/export.pdf', query('search', 'customerId', 'status', 'from
     sendPdf(res, invoicePdf(invoices), 'invoices.pdf');
   }));
 router.post('/invoices', fields('requestId', 'customerId', 'customerName', 'customerPhone', 'confirmDuplicate',
-  'billDate', 'dueDate', 'kind', 'lines', 'initialPayment', 'method', 'notes'),
+  'billDate', 'dueDate', 'kind', 'lines', 'initialPayment', 'method', 'notes', 'draftVersion'),
 route(({ body, user }) => billing.createInvoice(body, user.id)));
 router.get('/invoices/:id', id(), route(({ params }) => billing.getInvoice(params.id)));
 router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy'] }), asyncHandler(async (req, res) => {

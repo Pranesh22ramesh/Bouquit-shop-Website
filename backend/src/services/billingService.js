@@ -52,6 +52,34 @@ const invoiceFields = Prisma.sql`id, 'MP-' || lpad(number::text, greatest(6, len
   initial_payment AS "initialPayment", total - received AS balance,
   CASE WHEN received = total THEN 'Paid' WHEN received > 0 THEN 'Partially paid' ELSE 'Pending' END AS status`;
 
+async function insertCustomer(tx, { name, phone, confirmDuplicate, requestId = null }, actor) {
+  if (requestId) {
+    await lock(tx, 'customer:' + requestId);
+    const [existing] = await tx.$queryRaw`SELECT id, name, phone FROM billing.customer WHERE id = ${requestId}::uuid`;
+    if (existing) {
+      if (existing.name !== name || existing.phone !== phone) throw new ApiError(409, 'This request ID was used for another customer.');
+      return existing;
+    }
+  }
+  await lock(tx, 'phone:' + phone);
+  const [match] = await tx.$queryRaw`SELECT id FROM billing.customer WHERE phone = ${phone} LIMIT 1`;
+  if (match && !confirmDuplicate) throw new ApiError(409, 'That phone number is already on a customer record. Select the customer or confirm this is a different person.');
+  const [customer] = await tx.$queryRaw`INSERT INTO billing.customer (id, name, phone)
+    VALUES (coalesce(${requestId}::uuid, gen_random_uuid()), ${name}, ${phone}) RETURNING id, name, phone`;
+  await audit(tx, actor, 'customer.created', customer.id);
+  return customer;
+}
+
+async function createCustomer(input, actor) {
+  const customer = {
+    name: text(input.name, 'Customer name', 100),
+    phone: phone(input.phone),
+    confirmDuplicate: input.confirmDuplicate === true,
+    requestId: uuid(input.requestId, 'Request ID'),
+  };
+  return prisma.$transaction((tx) => insertCustomer(tx, customer, actor));
+}
+
 function normalizeInvoice(input) {
   const kind = input.kind;
   if (!['cash', 'credit'].includes(kind)) throw invalid('Select cash or credit.');
@@ -97,17 +125,17 @@ async function createInvoice(input, actor) {
       if (prior !== fingerprint) throw new ApiError(409, 'This request ID was already used for another invoice.');
       return invoice;
     }
+    const [draft] = await tx.$queryRaw`SELECT version FROM billing.draft
+      WHERE id = ${key}::uuid AND owner_id = ${actor} FOR UPDATE`;
+    if ((draft && draft.version !== input.draftVersion) || (!draft && input.draftVersion)) {
+      throw new ApiError(409, 'The saved draft has changed. Reopen it before finalizing.');
+    }
     let customer;
     if (value.customer.id) {
       [customer] = await tx.$queryRaw`SELECT id, name, phone FROM billing.customer WHERE id = ${value.customer.id}::uuid`;
       if (!customer) throw new ApiError(404, 'Customer not found.');
     } else {
-      await lock(tx, 'phone:' + value.customer.phone);
-      const [match] = await tx.$queryRaw`SELECT id FROM billing.customer WHERE phone = ${value.customer.phone} LIMIT 1`;
-      if (match && !value.customer.confirmDuplicate) throw new ApiError(409, 'That phone number is already on a customer record. Select the customer or confirm this is a different person.');
-      [customer] = await tx.$queryRaw`INSERT INTO billing.customer (name, phone)
-        VALUES (${value.customer.name}, ${value.customer.phone}) RETURNING id, name, phone`;
-      await audit(tx, actor, 'customer.created', customer.id);
+      customer = await insertCustomer(tx, value.customer, actor);
     }
     const [invoice] = await tx.$queryRaw`INSERT INTO billing.invoice
       (customer_id, customer_name, customer_phone, bill_date, due_date, kind, lines, notes, total,
@@ -121,6 +149,7 @@ async function createInvoice(input, actor) {
         VALUES (${invoice.id}::uuid, ${value.initialPayment}, ${value.billDate}::date, ${value.method}, ${actor})`;
     }
     await audit(tx, actor, 'invoice.finalized', invoice.id);
+    if (draft) await tx.$executeRaw`DELETE FROM billing.draft WHERE id = ${key}::uuid AND owner_id = ${actor}`;
     return invoice;
   });
 }
@@ -319,5 +348,5 @@ const expenses = (page) => prisma.$queryRaw`SELECT id, spent_on::text AS "spentO
 const auditHistory = (page) => prisma.$queryRaw`SELECT id::text, action, target, created_at AS "createdAt"
   FROM billing.audit ORDER BY id DESC LIMIT 50 OFFSET ${pageOffset(page ?? '1')}`;
 
-module.exports = { applyPayment, audit, auditHistory, createInvoice, customers, expenses, getInvoice, history,
+module.exports = { applyPayment, audit, auditHistory, createCustomer, createInvoice, customers, expenses, getInvoice, history,
   money, normalizeInvoice, products, recordExpense, report, saveProduct, statement, today, uuid };

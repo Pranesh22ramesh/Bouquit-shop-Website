@@ -15,17 +15,19 @@ export const AuthProvider = ({ children }) => {
 
   const { data: user = null, isLoading, refetch } = useQuery({
     queryKey: ["auth", "me"],
-    queryFn: authService.me,
+    queryFn: ({ signal }) => authService.me(signal),
     enabled: hasToken,
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
 
-  const setUser = (nextUser) => {
+  const setUser = useCallback((nextUser) => {
     queryClient.setQueryData(["auth", "me"], nextUser);
-  };
+  }, [queryClient]);
 
   const applyAuthenticatedUser = (nextUser) => {
+    queryClient.cancelQueries({ queryKey: ["auth", "me"], exact: true });
+    queryClient.removeQueries({ queryKey: ["order"] });
     setUser(nextUser);
     return nextUser;
   };
@@ -39,16 +41,20 @@ export const AuthProvider = ({ children }) => {
       await authService.logout();
     } finally {
       clearAccessToken();
+      await queryClient.cancelQueries({ queryKey: ["auth", "me"], exact: true });
+      queryClient.removeQueries({ queryKey: ["order"] });
       setUser(null);
       queryClient.removeQueries({ queryKey: ["cart"] });
     }
-  }, [queryClient]);
+  }, [queryClient, setUser]);
 
   useEffect(() => {
     if (!user) return undefined;
 
-    return startPrivateRealtime({
+    let active = true;
+    const stop = startPrivateRealtime({
       onEvent: async ({ event, data }) => {
+        if (!active) return;
         switch (event) {
           case "profile.changed":
             if (data?.user) setUser(data.user);
@@ -79,7 +85,7 @@ export const AuthProvider = ({ children }) => {
       onAuthExpired: async () => {
         try {
           const refreshedUser = await authService.refresh();
-          if (refreshedUser) {
+          if (active && refreshedUser) {
             setUser(refreshedUser);
             return true;
           }
@@ -93,7 +99,8 @@ export const AuthProvider = ({ children }) => {
         console.error("Private realtime connection error", error);
       },
     });
-  }, [logout, user]);
+    return () => { active = false; stop(); };
+  }, [logout, setUser, user]);
 
   return (
     <AuthContext.Provider

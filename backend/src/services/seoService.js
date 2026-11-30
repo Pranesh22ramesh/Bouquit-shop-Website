@@ -49,6 +49,8 @@ const generateSitemap = async () => {
   const staticPages = [
     { url: '/', priority: '1.0', changefreq: 'daily' },
     { url: '/gallery', priority: '0.9', changefreq: 'daily' },
+    { url: '/bouquet-studio', priority: '0.8', changefreq: 'monthly' },
+    { url: '/bridal-studio', priority: '0.8', changefreq: 'monthly' },
     { url: '/about', priority: '0.7', changefreq: 'monthly' },
     { url: '/contact', priority: '0.7', changefreq: 'monthly' },
     { url: '/reviews', priority: '0.6', changefreq: 'weekly' },

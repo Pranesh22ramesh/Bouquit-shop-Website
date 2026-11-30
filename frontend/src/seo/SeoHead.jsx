@@ -57,7 +57,6 @@ function buildSchemas({ schemaType, config, seo, product, canonicalUrl }) {
       longitude: config.longitude,
     } : undefined,
     image: config.logoUrl || config.defaultOgImage || undefined,
-    priceRange: '₹₹',
     currenciesAccepted: 'INR',
     paymentAccepted: 'Cash',
     openingHoursSpecification: config.businessHours ? buildOpeningHours(config.businessHours) : undefined,
@@ -91,8 +90,8 @@ function buildSchemas({ schemaType, config, seo, product, canonicalUrl }) {
       offers: {
         '@type': 'Offer',
         priceCurrency: 'INR',
-        price: product.price || product.offerPrice || '0',
-        availability: product.availability === 'AVAILABLE'
+        price: product.badge === 'Offer' ? product.offerPrice ?? product.price : product.price,
+        availability: ['Available', 'AVAILABLE'].includes(product.availability)
           ? 'https://schema.org/InStock'
           : 'https://schema.org/OutOfStock',
         seller: { '@type': 'Organization', name: config.businessName },

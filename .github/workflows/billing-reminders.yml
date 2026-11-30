@@ -1,0 +1,24 @@
+name: Billing WhatsApp outbox
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+concurrency: billing-whatsapp-outbox
+
+jobs:
+  dispatch:
+    if: vars.BILLING_WHATSAPP_SCHEDULE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Process the billing outbox
+        env:
+          BILLING_WHATSAPP_JOB_TOKEN: ${{ secrets.BILLING_WHATSAPP_JOB_TOKEN }}
+        run: |
+          test -n "$BILLING_WHATSAPP_JOB_TOKEN"
+          curl --fail --silent --show-error --max-time 180 \
+            --request POST --header "Authorization: Bearer $BILLING_WHATSAPP_JOB_TOKEN" \
+            https://bouquit-shop-backend.onrender.com/api/billing-integration/jobs

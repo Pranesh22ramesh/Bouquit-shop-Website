@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { FiBarChart2, FiCheckCircle, FiStar } from "react-icons/fi";
@@ -13,7 +13,7 @@ const ProductReviewPanel = ({ product, isDarkMode, onReviewChange }) => {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const loadReviews = async () => {
+  const loadReviews = useCallback(async () => {
     setLoading(true);
     try {
       setReviews(await reviewService.list({ productId: product._id || product.id }));
@@ -22,9 +22,9 @@ const ProductReviewPanel = ({ product, isDarkMode, onReviewChange }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [product._id, product.id]);
 
-  useEffect(() => { loadReviews(); }, [product._id, product.id]);
+  useEffect(() => { loadReviews(); }, [loadReviews]);
 
   const averageRating = useMemo(() => {
     if (!reviews.length) return product.analytics?.averageRating || 0;
@@ -95,7 +95,10 @@ const ProductReviewPanel = ({ product, isDarkMode, onReviewChange }) => {
       <div className="mt-5 space-y-3 border-t border-[#D7DDD4] pt-4 dark:border-[#3F5144]">
         {loading ? <p className="text-xs opacity-60">Loading reviews…</p> : reviews.length ? reviews.slice(0, 5).map((review) => (
           <article key={review._id || review.id} className={`rounded-xl p-3 ${isDarkMode ? "bg-[#141D18]" : "bg-[#F8F7F2]"}`}>
-            <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold">{review.userName || "Customer"}</p><p className="text-xs text-[#C5A15B]">{"".repeat(review.rating)}<span className="text-gray-300">{"".repeat(5 - review.rating)}</span></p></div>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs font-semibold">{review.userName || "Customer"}{review.verifiedPurchase && <span className="ml-2">· Verified purchase</span>}</p>
+              <p className="text-xs" aria-label={`${review.rating} out of 5 stars`}>{"★".repeat(review.rating)}{"☆".repeat(5 - review.rating)}</p>
+            </div>
             <p className={`mt-2 text-xs leading-5 ${isDarkMode ? "text-gray-300" : "text-gray-600"}`}>{review.comment}</p>
           </article>
         )) : <p className="text-xs opacity-60">No reviews yet.</p>}

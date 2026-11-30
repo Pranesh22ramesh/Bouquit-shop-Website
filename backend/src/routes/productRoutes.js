@@ -12,6 +12,7 @@ router.use((req, res, next) => ['GET', 'HEAD'].includes(req.method) ? publicLimi
 router.get('/', strictRequest({ query: ['keyword', 'search', 'category', 'filter', 'sort', 'limit', 'featured', 'status'] }), productController.productListValidators, validateRequest, productController.listProducts);
 router.get('/categories', strictRequest(), productController.listCategories);
 router.get('/categories/list', strictRequest(), productController.listCategories);
+router.get('/catalog', strictRequest({ query: ['search', 'category', 'sort', 'page', 'limit', 'budget', 'available'] }), productController.catalogValidators, validateRequest, productController.listCatalog);
 
 router.post(
   '/',

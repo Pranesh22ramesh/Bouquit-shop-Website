@@ -690,6 +690,7 @@ const AdminDashboardPage = () => {
             <h2 className="text-xl font-bold text-gray-800 dark:text-white capitalize">{activeTab}</h2>
           </div>
           <div className="flex items-center gap-4">
+            {import.meta.env.VITE_BILLING_URL && <a className="button secondary" href={import.meta.env.VITE_BILLING_URL}>Open billing</a>}
             <div className="h-10 w-10 rounded-full bg-[#254F3C] flex items-center justify-center text-white font-bold border-2 border-[#C5A15B] shadow-sm">
               AD
             </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
 import { galleryService } from "../api/galleryService";
 import { useCart } from "../context/CartContext";
@@ -8,8 +8,19 @@ import { userService } from "../api/userService";
 import ProductReviewPanel from "../components/ProductReviewPanel";
 import { hexToColorName } from "../utils/colorUtils";
 import SeoHead from "../seo/SeoHead.jsx";
+import Dialog from "../components/Dialog";
 
 const PriceINR = ({ amount }) => <span className="font-semibold">₹{Number(amount || 0).toLocaleString("en-IN")}</span>;
+const recentKey = 'petals-recent-designs';
+function viewProduct(product) {
+  try {
+    const recent = JSON.parse(sessionStorage.getItem(recentKey) || '[]');
+    const id = product.id || product._id;
+    const previous = Array.isArray(recent) ? recent.filter((item) => item.id !== id).slice(0, 4) : [];
+    sessionStorage.setItem(recentKey, JSON.stringify([{ id, name: product.name }, ...previous]));
+    return previous;
+  } catch { return []; }
+}
 
 const defaultCustomization = {
   mainColor: "#ff0000",
@@ -33,6 +44,8 @@ const ProductDetailsPage = () => {
   const [custom, setCustom] = useState(defaultCustomization);
   const [whatsappPopupUrl, setWhatsappPopupUrl] = useState(null);
   const [showAddressModal, setShowAddressModal] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  const [recent, setRecent] = useState([]);
   const [contactInfo, setContactInfo] = useState({ phone: user?.phoneNumber || user?.mobile || "", address: user?.address || "" });
 
   useEffect(() => {
@@ -50,20 +63,24 @@ const ProductDetailsPage = () => {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setZoom(false);
     const fetchProduct = async () => {
       setIsLoading(true);
       try {
         const data = await galleryService.getById(id);
+        if (!active) return;
         setProduct(data);
+        setRecent(viewProduct(data));
         setCustom(defaultCustomization);
       } catch (err) {
-        toast.error("Product not found");
-        navigate("/gallery");
+        if (active) { toast.error("Product not found"); navigate("/gallery"); }
       } finally {
-        setIsLoading(false);
+        if (active) setIsLoading(false);
       }
     };
     fetchProduct();
+    return () => { active = false; };
   }, [id, navigate]);
 
   const basePrice = product?.offerPrice && product?.badge === "Offer" ? product.offerPrice : product?.price || 0;
@@ -156,7 +173,7 @@ const ProductDetailsPage = () => {
     const stonesExtra = custom.stones ? 200 : 0;
     const beadsExtra = custom.beads ? 120 : 0;
 
-    let message = ` *MIDHUNYAS Petals ,  New Order* \n\n`;
+    let message = `*Midhunya’s Petals — New order*\n\n`;
     message += `Hello! I would like to place an order.\n\n`;
 
     // Product image prominently at top
@@ -204,7 +221,7 @@ const ProductDetailsPage = () => {
       <SeoHead
         seoOverride={{
           metaTitle: `${product.name} - MIDHUNYAS Petals | Flower Shop Karur`,
-          metaDescription: product.description || `View ${product.name}, an available flower design from Midhunyas Petals in Karur.`,
+          metaDescription: product.description || `View ${product.name}, a flower design from Midhunyas Petals in Karur.`,
           keywords: `${product.name}, ${product.category}, flower shop karur, bouquet karur, MIDHUNYAS petals`,
           ogImage: product.image || '',
           ogTitle: `${product.name} - MIDHUNYAS Petals`,
@@ -232,13 +249,13 @@ const ProductDetailsPage = () => {
           {/* Left: Image Viewer */}
           <div className="relative rounded-3xl overflow-hidden shadow-2xl bg-white aspect-[4/5] group border border-[#D7DDD4] dark:border-[#3F5144]">
             {product.image ? (
-              <img
+              <button type="button" className="w-full h-full block" aria-label={`Enlarge photo of ${product.name}`} onClick={() => setZoom(true)}><img
                 src={product.image}
                 alt={product.name}
                 loading="eager"
                 decoding="async"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110 image-enhanced"
-              />
+              /></button>
             ) : (
               <div className="w-full h-full grid place-items-center bg-[#E9EEE5] text-[#81747A]">No Image Available</div>
             )}
@@ -256,7 +273,7 @@ const ProductDetailsPage = () => {
             </span>
             <h1 className="mt-4 text-4xl font-extrabold tracking-tight">{product.name}</h1>
 
-            <div className="mt-4 flex items-center gap-4">
+            {product.analytics?.reviewCount > 0 && <div className="mt-4 flex items-center gap-4">
               <div className="flex items-center text-[#C5A15B]">
                 <span className="text-lg"></span>
                 <span className="ml-1 text-sm font-bold">{product.analytics?.averageRating || "0.0"}</span>
@@ -264,7 +281,7 @@ const ProductDetailsPage = () => {
               <span className={`text-sm ${isDarkMode ? "text-[#8E7A83]" : "text-[#81747A]"}`}>
                 ({product.analytics?.reviewCount || 0} reviews)
               </span>
-            </div>
+            </div>}
 
             <p className={`mt-6 text-base leading-relaxed ${isDarkMode ? "text-[#C9B8BF]" : "text-[#51454B]"}`}>
               {product.description || "No description provided."}
@@ -362,8 +379,19 @@ const ProductDetailsPage = () => {
         <div className="mt-20">
           <ProductReviewPanel product={product} isDarkMode={isDarkMode} onReviewChange={() => {}} />
         </div>
+        <section className="mt-10">
+          <h2>Caring for your flowers</h2>
+          <p className="mt-2">For cut stems, trim the ends and place them in a clean vase with fresh water. Keep them away from direct sun and change the water daily.</p>
+        </section>
+        {recent.length > 0 && <section className="mt-10">
+          <h2>Recently viewed</h2>
+          <ul className="mt-2 flex flex-wrap gap-4">{recent.map((item) => <li key={item.id}><Link className="text-link" to={`/product/${item.id}`}>{item.name}</Link></li>)}</ul>
+        </section>}
       </div>
 
+      <Dialog open={zoom} title={product.name} onClose={() => setZoom(false)}>
+        <img src={product.image} alt={product.name} className="w-full max-h-[65vh] object-contain" />
+      </Dialog>
       {whatsappPopupUrl && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm" onClick={() => setWhatsappPopupUrl(null)}>
           <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-md rounded-3xl p-8 text-center shadow-2xl transform scale-100 animate-scaleIn ${isDarkMode ? "bg-[#1D2921] text-[#F8F7F2] border border-[#3F5144]" : "bg-white text-[#24382F] border border-[#D7DDD4]"}`}>

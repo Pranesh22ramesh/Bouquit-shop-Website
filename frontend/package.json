@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "lint": "echo \"no lint configured\""
+    "lint": "eslint src"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.59.16",
@@ -21,6 +21,10 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.22",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.5.0",
     "postcss": "^8.5.6",
     "rollup": "npm:@rollup/wasm-node@^4.68.4",
     "tailwindcss": "^3.4.18",

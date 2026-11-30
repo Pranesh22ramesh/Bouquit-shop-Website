@@ -2,13 +2,13 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const { env } = require('../config/env');
 
-const signAccessToken = (user) =>
-  jwt.sign({ sub: user.id, ver: user.authVersion ?? 0 }, env.jwtAccessSecret, {
+const signAccessToken = (user, mfa = false) =>
+  jwt.sign({ sub: user.id, ver: user.authVersion ?? 0, mfa }, env.jwtAccessSecret, {
     expiresIn: env.accessTokenTtl,
   });
 
-const signRefreshToken = (user) =>
-  jwt.sign({ sub: user.id, ver: user.authVersion ?? 0, type: 'refresh' }, env.jwtRefreshSecret, {
+const signRefreshToken = (user, mfa = false) =>
+  jwt.sign({ sub: user.id, ver: user.authVersion ?? 0, type: 'refresh', mfa }, env.jwtRefreshSecret, {
     expiresIn: `${env.refreshTokenTtlDays}d`,
     jwtid: crypto.randomUUID(),
   });

@@ -13,6 +13,7 @@ const {
 } = require('../utils/token');
 const { serializeUser } = require('../utils/serializers');
 const userRepository = require('../repositories/userRepository');
+const { countOwnerAttempt, ownerOnly, verifyOwnerFactor } = require('./ownerAuthService');
 const dummyPasswordHash = bcrypt.hash(require('node:crypto').randomBytes(32).toString('hex'), 12);
 
 const reserveAdminEmail = (email) => {
@@ -21,13 +22,13 @@ const reserveAdminEmail = (email) => {
   }
 };
 
-const buildSession = async (user) => {
+const buildSession = async (user, ownerMfa = false) => {
   if (user.isActive === false) {
     throw new ApiError(403, 'Your account has been disabled. Please contact the administrator.');
   }
 
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
+  const accessToken = signAccessToken(user, ownerMfa);
+  const refreshToken = signRefreshToken(user, ownerMfa);
   const refreshTokenHash = hashToken(refreshToken);
   const expiresAt = new Date(Date.now() + env.refreshTokenTtlDays * 24 * 60 * 60 * 1000);
 
@@ -92,7 +93,8 @@ const signup = async ({ fullName, email, phoneNumber, password }) => {
   return buildSession(user);
 };
 
-const login = async ({ email, password, adminOnly = false }) => {
+const checkCredentials = async ({ email, password }) => {
+  await countOwnerAttempt(String(email).toLowerCase());
   const user = await userRepository.findByEmail(email);
   const passwordMatches = await bcrypt.compare(password, user?.passwordHash || await dummyPasswordHash);
   if (!user || !passwordMatches) throw new ApiError(401, 'Invalid email or password');
@@ -100,10 +102,15 @@ const login = async ({ email, password, adminOnly = false }) => {
     throw new ApiError(403, 'Your account has been disabled. Please contact the administrator.');
   }
 
-  if (adminOnly) {
-    if (user.role !== Role.ADMIN) throw new ApiError(403, 'Admin access required');
-  }
+  return user;
+};
 
+const login = async ({ email, password, code, adminOnly = false }) => {
+  const user = await checkCredentials({ email, password });
+  if (adminOnly || user.role === Role.ADMIN) {
+    await verifyOwnerFactor(user, code);
+    return buildSession(user, true);
+  }
   return buildSession(user);
 };
 
@@ -138,7 +145,10 @@ const refreshSession = async (rawRefreshToken) => {
     throw new ApiError(403, 'Your account has been disabled. Please contact the administrator.');
   }
 
-  return buildSession(user);
+  if (user.role === Role.ADMIN && (!ownerOnly(user) || payload.mfa !== true)) {
+    throw new ApiError(401, 'Sign in with your authenticator code');
+  }
+  return buildSession(user, user.role === Role.ADMIN);
 };
 
 const getCurrentUser = async (userId) => {
@@ -185,11 +195,12 @@ const resetPassword = async ({ token, password }) => {
   });
   require('./realtimeRelayService').disconnectUser(user.id);
 
-  return buildSession(user);
+  return user.role === Role.ADMIN ? null : buildSession(user);
 };
 
 module.exports = {
   beginPasswordReset,
+  checkCredentials,
   getCurrentUser,
   login,
   logout,

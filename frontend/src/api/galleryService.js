@@ -25,6 +25,11 @@ const toMultipartData = (product) => {
 };
 
 export const galleryService = {
+  async catalog(params, signal) {
+    const response = await api.get('/gallery/catalog', { params, signal });
+    return response.data;
+  },
+
   async list(params = {}) {
     const cacheKey = `list_${JSON.stringify(params)}`;
     const cached = clientCache.get(cacheKey);

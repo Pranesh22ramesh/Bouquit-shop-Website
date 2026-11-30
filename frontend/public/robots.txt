@@ -1,0 +1,14 @@
+User-agent: *
+Disallow: /admin
+Disallow: /api/billing
+Disallow: /cart
+Disallow: /checkout
+Disallow: /my-orders
+Disallow: /order-confirmation
+Disallow: /favorites
+Disallow: /login
+Disallow: /signup
+Disallow: /forgot-password
+Disallow: /reset-password
+
+Sitemap: https://karurflowershop.vercel.app/api/seo/sitemap.xml

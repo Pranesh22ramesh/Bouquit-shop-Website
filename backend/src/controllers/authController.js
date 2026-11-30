@@ -37,6 +37,7 @@ const signupValidators = [
 ];
 
 const loginValidators = [
+  body('code').optional().isString().bail().isLength({ max: 32 }),
   body('email')
     .isString().withMessage('Email address must be text').bail()
     .trim()
@@ -136,6 +137,10 @@ const forgotPassword = asyncHandler(async (req, res) => {
 
 const resetPassword = asyncHandler(async (req, res) => {
   const session = await authService.resetPassword({ token: req.params.token, password: req.body.password });
+  if (!session) {
+    res.clearCookie(env.refreshCookieName, refreshCookieOptions);
+    return res.json({ message: 'Password changed. Sign in with your authenticator code.' });
+  }
   sendSession(res, session);
 });
 

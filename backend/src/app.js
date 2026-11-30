@@ -26,6 +26,8 @@ const productController = require('./controllers/productController');
 const adminRoutes = require('./routes/adminRoutes');
 const eventRoutes = require('./routes/eventRoutes');
 const seoRoutes = require('./routes/seoRoutes');
+const billingRoutes = require('./routes/billingRoutes');
+const whatsappRoutes = require('./routes/whatsappRoutes');
 
 const app = express();
 app.disable('x-powered-by');
@@ -61,6 +63,8 @@ app.use(
 
 // Global IP-based rate limiter (configurable via env vars)
 app.use(globalLimiter);
+// Meta signatures cover the exact incoming bytes, before JSON parsing.
+app.use('/api/billing-integration', whatsappRoutes);
 
 // Payload size limits to mitigate large-body denial-of-service
 app.use(express.json({ limit: '2mb' }));
@@ -106,6 +110,7 @@ app.get('/api/health', publicLimiter, strictRequest(), (req, res) => {
 
 // Auth endpoints (strictly rate limited & protected with exponential backoff)
 app.use('/api/auth', authRoutes);
+app.use('/api/billing', billingRoutes);
 
 // Authenticated user action endpoints (looser rate limits)
 app.use('/api/users', userRoutes);

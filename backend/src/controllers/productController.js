@@ -64,6 +64,22 @@ const productIdValidator = [
     .isUUID().withMessage('Invalid product ID format'),
 ];
 
+const catalogValidators = [
+  query('search').optional().trim().isLength({ max: 100 }),
+  query('category').optional().trim().isLength({ max: 60 }),
+  query('sort').optional().isIn(['latest', 'price-low', 'price-high']),
+  query('page').optional().isInt({ min: 1, max: 10000 }),
+  query('limit').optional().isInt({ min: 1, max: 48 }),
+  query('budget').optional().matches(/^\d{1,7}(?:\.\d{1,2})?$/).isFloat({ min: 1, max: 1000000 }),
+  query('available').optional().isIn(['true']),
+];
+
+const listCatalog = asyncHandler(async (req, res) => {
+  const catalog = await productService.listCatalog(req.query);
+  res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
+  res.json(catalog);
+});
+
 const listProducts = asyncHandler(async (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
   const products = await productService.listProducts(req.query);
@@ -127,6 +143,8 @@ module.exports = {
   createProduct,
   deleteProduct,
   getProductById,
+  catalogValidators,
+  listCatalog,
   listCategories,
   listProducts,
   productIdValidator,

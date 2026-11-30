@@ -1,4 +1,4 @@
-const { Availability, ProductBadge } = require('@prisma/client');
+const { Availability, ProductBadge, Prisma } = require('@prisma/client');
 const { prisma } = require('../config/prisma');
 const { ApiError } = require('../utils/apiError');
 const { serializeProduct } = require('../utils/serializers');
@@ -187,6 +187,39 @@ const listProducts = async (query = {}) => {
   return analyzedProducts.slice(0, limit);
 };
 
+const listCatalog = async ({ search, category, sort, budget, available, page = 1, limit = 12 }) => {
+  const currentPage = Number(page);
+  const pageSize = Number(limit);
+  const filters = [];
+  if (search) {
+    const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
+    filters.push(Prisma.sql`("name" ILIKE ${pattern} OR "category" ILIKE ${pattern})`);
+  }
+  if (category) filters.push(Prisma.sql`lower("category") = lower(${category})`);
+  const price = Prisma.sql`CASE WHEN "badge" = 'OFFER' THEN COALESCE("offerPrice", "price") ELSE "price" END`;
+  if (budget) filters.push(Prisma.sql`${price} <= ${budget}::decimal`);
+  if (available === 'true') filters.push(Prisma.sql`"availability" = 'AVAILABLE'`);
+  const where = filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty;
+  const order = {
+    'price-low': Prisma.sql`${price} ASC,`,
+    'price-high': Prisma.sql`${price} DESC,`,
+  }[sort] || Prisma.empty;
+
+  const [rows, counts] = await runProductQuery(() => prisma.$transaction([
+    prisma.$queryRaw`SELECT * FROM "Product" ${where}
+      ORDER BY ${order} "createdAt" DESC, "id" DESC
+      LIMIT ${pageSize} OFFSET ${(currentPage - 1) * pageSize}`,
+    prisma.$queryRaw`SELECT COUNT(*) AS total FROM "Product" ${where}`,
+  ], { isolationLevel: 'RepeatableRead' }));
+  const totalProducts = Number(counts[0].total);
+  return {
+    products: rows.map(serializeProduct),
+    totalProducts,
+    currentPage,
+    totalPages: Math.ceil(totalProducts / pageSize),
+  };
+};
+
 const listCategories = async () => {
   const now = Date.now();
   if (cachedCategories && now - cachedCategoriesTime < CATEGORIES_CACHE_TTL_MS) {
@@ -284,6 +317,7 @@ module.exports = {
   getProductById,
   invalidateProductCache,
   listCategories,
+  listCatalog,
   listProducts,
   updateProduct,
 };

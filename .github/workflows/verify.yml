@@ -1,0 +1,81 @@
+name: Verify storefront and billing
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: security_test_petals
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d security_test_petals"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/security_test_petals?schema=public
+      VITE_API_BASE_URL: /api
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+            billing/package-lock.json
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix backend
+          npm ci --prefix frontend
+          npm ci --prefix billing
+      - name: Build and lint
+        run: |
+          npm run build --prefix backend
+          npm run lint --prefix frontend
+          npm run build --prefix frontend
+          npm run build --prefix billing
+      - name: Audit dependencies and scan Git
+        run: |
+          npm run security:secrets -- --history
+          npm audit --audit-level=high
+          npm audit --prefix backend --audit-level=high
+          npm audit --prefix frontend --audit-level=high
+          npm audit --prefix billing --audit-level=high
+      - name: Create the isolated test schema
+        run: |
+          DATABASE_URL="$TEST_DATABASE_URL" DIRECT_URL="$TEST_DATABASE_URL" backend/node_modules/.bin/prisma db push --skip-generate --schema backend/prisma/schema.prisma
+          psql -h 127.0.0.1 -U postgres -d security_test_petals -v ON_ERROR_STOP=1 \
+            -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;' \
+            -f supabase/private-table-security.sql -f backend/prisma/preserve-customer-orders.sql \
+            -f backend/prisma/billing-upgrade.sql -f backend/prisma/billing-notifications.sql
+      - name: Run checkout, billing and notification tests
+        run: |
+          npm test
+          node backend/scripts/test-checkout.cjs --serve > "$RUNNER_TEMP/petals-api.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if test -f "${TMPDIR:-/tmp}/shop-web-security-fixtures.json"; then break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then cat "$RUNNER_TEMP/petals-api.log"; exit 1; fi
+            sleep 1
+          done
+          node --test scripts/billing-api-smoke.cjs
+          node scripts/whatsapp-smoke.cjs

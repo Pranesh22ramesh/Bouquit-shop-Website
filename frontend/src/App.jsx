@@ -1,10 +1,13 @@
 import React from "react";
-import { Navigate, Routes, Route, Outlet } from "react-router-dom";
+import { Routes, Route, Outlet } from "react-router-dom";
 import Navbar from "./components/Navbar.jsx";
 import Footer from "./components/Footer.jsx";
 import SiteUtilities from "./components/SiteUtilities.jsx";
 import PolicyPage from "./pages/PolicyPage.jsx";
 import FAQ from "./components/FAQ.jsx";
+import NotFoundPage from "./pages/NotFoundPage.jsx";
+const FlowerStudioPage = lazy(() => import("./pages/FlowerStudioPage.jsx"));
+const GiftFinderPage = lazy(() => import("./pages/GiftFinderPage.jsx"));
 
 import { Suspense, lazy } from "react";
 
@@ -45,6 +48,9 @@ const App = () => {
         <Route path="faq" element={<div className="page-width"><h1 className="faq-page-title">Ordering questions</h1><FAQ /></div>} />
         <Route path="gallery" element={<GalleryPage />} />
         <Route path="shop" element={<GalleryPage />} />
+        <Route path="bouquet-studio" element={<FlowerStudioPage key="bouquet" />} />
+        <Route path="bridal-studio" element={<FlowerStudioPage key="bridal" bridal />} />
+        <Route path="gift-finder" element={<GiftFinderPage />} />
         <Route path="product/:id" element={<ProductDetailsPage />} />
         <Route path="favorites" element={<FavoritesPage />} />
         <Route path="login" element={<LoginPage />} />
@@ -61,7 +67,7 @@ const App = () => {
         <Route element={<ProtectedRoute adminOnly />}>
           <Route path="admin" element={<AdminDashboardPage />} />
         </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   );

@@ -39,4 +39,8 @@ services:
         value: midhunyas2012karur@gmail.com
       - key: ADMIN_PASSWORD
         sync: false
+      - key: OWNER_TOTP_SECRET
+        sync: false
+      - key: BILLING_ORIGIN
+        sync: false
 

@@ -1,6 +1,7 @@
 const { prisma } = require('../config/prisma');
 const { verifyAccessToken } = require('../utils/token');
 const { ApiError } = require('../utils/apiError');
+const { hasOwnerFactor, ownerOnly } = require('../services/ownerAuthService');
 
 const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization || '';
@@ -30,6 +31,9 @@ const protect = async (req, res, next) => {
     if (!user) return next(new ApiError(401, 'User not found'));
     if (payload.ver !== user.authVersion) return next(new ApiError(401, 'Please sign in again'));
     if (user.isActive === false) return next(new ApiError(403, 'Your account has been disabled'));
+    if (user.role === 'ADMIN' && (!hasOwnerFactor || !ownerOnly(user) || payload.mfa !== true)) {
+      return next(new ApiError(401, 'Sign in with your authenticator code'));
+    }
 
     req.user = user;
     req.tokenExpiresAt = payload.exp * 1000;
@@ -71,6 +75,7 @@ const optionalAuth = async (req, res, next) => {
       },
     });
     req.user = !user || user.isActive === false || payload.ver !== user.authVersion ? null : user;
+    if (req.user?.role === 'ADMIN' && (!hasOwnerFactor || !ownerOnly(user) || payload.mfa !== true)) req.user = null;
   } catch (error) {
     return next(error);
   }

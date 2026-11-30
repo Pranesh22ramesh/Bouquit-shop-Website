@@ -1,6 +1,6 @@
 const { env } = require('../config/env');
 const { ApiError } = require('../utils/apiError');
-const allowedOrigins = new Set([env.frontendUrl, ...(process.env.CORS_ORIGINS || '').split(',').filter(Boolean)].map((value) => {
+const allowedOrigins = new Set([env.frontendUrl, process.env.BILLING_ORIGIN, ...(process.env.CORS_ORIGINS || '').split(',')].filter(Boolean).map((value) => {
   const url = new URL(value.trim());
   if (url.username || url.password || url.search || url.hash || url.pathname !== '/') throw new Error('CORS origins must be bare origins');
   if (env.nodeEnv === 'production' && url.protocol !== 'https:') throw new Error('Production CORS origins must use HTTPS');

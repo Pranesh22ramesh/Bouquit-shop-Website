@@ -9,6 +9,7 @@ const { once } = require('node:events');
 Object.assign(process.env, {
   NODE_ENV: 'test', DATABASE_URL: 'postgresql://unused@127.0.0.1:1/unused',
   SUPABASE_STORAGE_ENABLED: 'false', TRUST_PROXY_HOPS: '1',
+  ADMIN_EMAIL: 'unit-owner@example.com', OWNER_TOTP_SECRET: crypto.randomBytes(20).toString('hex'),
   JWT_ACCESS_SECRET: crypto.randomBytes(48).toString('hex'),
   JWT_REFRESH_SECRET: crypto.randomBytes(48).toString('hex'),
   JWT_RESET_SECRET: crypto.randomBytes(48).toString('hex'),
@@ -38,9 +39,9 @@ const password = crypto.randomBytes(18).toString('hex');
 let server, base, ipNumber = 0;
 const newIp = () => `198.18.${Math.floor(++ipNumber / 250)}.${ipNumber % 250 + 1}`;
 const actor = (role = 'USER') => {
-  const user = { id: crypto.randomUUID(), email: `${crypto.randomUUID()}@example.com`, role, authVersion: 0, isActive: true, fullName: 'Test User' };
+  const user = { id: crypto.randomUUID(), email: role === 'ADMIN' ? env.adminEmail : `${crypto.randomUUID()}@example.com`, role, authVersion: 0, isActive: true, fullName: 'Test User' };
   users.set(user.id, user);
-  return { user, token: tokens.signAccessToken(user) };
+  return { user, token: tokens.signAccessToken(user, role === 'ADMIN') };
 };
 async function request(url, { method = 'GET', json, raw, form, token, ip = newIp(), headers = {} } = {}) {
   const response = await fetch(`${base}${url}`, {

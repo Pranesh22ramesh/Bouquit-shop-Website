@@ -18,6 +18,7 @@ Object.assign(process.env, {
   RATE_LIMIT_AUTH_IP_ATTEMPT_MAX: '100', RATE_LIMIT_AUTH_ACCOUNT_ATTEMPT_MAX: '100', RATE_LIMIT_SIGNUP_ACCOUNT_ATTEMPT_MAX: '100',
   RATE_LIMIT_PUBLIC_MAX: '1000', RATE_LIMIT_USER_MAX: '1000',
   ADMIN_EMAIL: 'security-owner@example.com', ADMIN_PASSWORD: crypto.randomBytes(24).toString('hex'),
+  OWNER_TOTP_SECRET: crypto.randomBytes(20).toString('hex'), BILLING_ORIGIN: 'http://127.0.0.1:4184',
 });
 const { app } = require('../src/app');
 const { prisma } = require('../src/config/prisma');
@@ -57,7 +58,9 @@ async function main() {
   fixtures.adminEmail = env.adminEmail;
   fixtures.adminPassword = crypto.randomBytes(24).toString('hex');
   await prisma.user.update({ where: { id: owner.id }, data: { role: 'ADMIN', passwordHash: await require('bcryptjs').hash(fixtures.adminPassword, 12) } });
-  const adminSession = await request('/auth/admin/login', { method: 'POST', json: { email: fixtures.adminEmail, password: fixtures.adminPassword } });
+  const { totpAt } = require('../src/services/ownerAuthService');
+  const code = totpAt(Buffer.from(process.env.OWNER_TOTP_SECRET, 'hex'), Math.floor(Date.now() / 30_000));
+  const adminSession = await request('/auth/admin/login', { method: 'POST', json: { email: fixtures.adminEmail, password: fixtures.adminPassword, code } });
   assert.equal(adminSession.status, 200);
   assert.equal((await request('/admin/dashboard', { token: adminSession.data.token })).status, 200);
   const parallelRefresh = await Promise.all(Array.from({ length: 4 }, () => request('/auth/refresh', { method: 'POST', cookie: login.cookie })));
@@ -77,6 +80,11 @@ async function main() {
   assert.equal(await prisma.order.count({ where: { userId } }), 1);
   const attacker = await request('/auth/signup', { method: 'POST', json: { fullName: 'Other Tester', email: `other-${crypto.randomUUID()}@example.com`, phoneNumber: '9000000001', password: fixtures.password, confirmPassword: fixtures.password } });
   assert.equal((await request(`/orders/${order.data._id}`, { token: attacker.data.token })).status, 403);
+  const archivedOrder = { ...stored };
+  delete archivedOrder.id;
+  const orderToKeep = await prisma.order.create({ data: { ...archivedOrder, userId: attacker.data.user.id } });
+  assert.equal((await request(`/users/${attacker.data.user.id}`, { method: 'DELETE', token: adminSession.data.token })).status, 200);
+  assert.equal((await prisma.order.findUniqueOrThrow({ where: { id: orderToKeep.id } })).userId, null);
   const sharp = require('sharp');
   const bytes = await sharp({ create: { width: 16, height: 16, channels: 3, background: 'red' } }).png().toBuffer();
   const form = new FormData(); form.append('rating', '5'); form.append('comment', 'Beautiful fresh flowers'); form.append('productId', product.id);
@@ -111,7 +119,10 @@ async function main() {
   console.log('PostgreSQL checks passed: signup, login, profile, customized cart, checkout totals, empty-cart replay, order ownership, image review, reset and refresh revocation.');
   if (process.argv.includes('--serve')) {
     const filename = path.join(os.tmpdir(), 'shop-web-security-fixtures.json');
-    await fs.writeFile(filename, JSON.stringify({ ...fixtures, base }), { mode: 0o600 });
+    const billingCode = crypto.randomBytes(16).toString('hex');
+    const { hashToken } = require('../src/utils/token');
+    await prisma.$executeRaw`INSERT INTO billing.recovery_code (user_id, digest) VALUES (${owner.id}, ${hashToken(billingCode)})`;
+    await fs.writeFile(filename, JSON.stringify({ ...fixtures, base, billingCode }), { mode: 0o600 });
     console.log('Isolated QA server ready on 127.0.0.1:5000. Test fixtures are stored outside Git.');
   }
 }

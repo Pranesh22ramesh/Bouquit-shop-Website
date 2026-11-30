@@ -59,7 +59,7 @@ const CartPage = () => {
     }
 
     const phoneNumber = "919942071721";
-    let message = ` *MIDHUNYAS Petals ,  New Order* \n\n`;
+    let message = `*Midhunya’s Petals — New order*\n\n`;
     message += `Hello! I would like to place an order for the following items:\n\n`;
 
     let calculatedSubtotal = 0;

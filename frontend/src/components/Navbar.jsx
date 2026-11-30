@@ -4,7 +4,7 @@ import { FiMenu, FiMoon, FiSun, FiSearch, FiShoppingBag, FiUser } from 'react-ic
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import Dialog from './Dialog';
-const links = [['/gallery', 'Shop flowers'], ['/about', 'Our shop'], ['/reviews', 'Reviews'], ['/contact', 'Contact']];
+const links = [['/gallery', 'Shop flowers'], ['/bridal-studio', 'Bridal studio'], ['/bouquet-studio', 'Custom bouquets'], ['/contact', 'Contact']];
 export default function Navbar() {
   const { user, isAdmin, logout } = useAuth();
   const { items } = useCart();

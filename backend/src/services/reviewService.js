@@ -4,6 +4,7 @@ const { serializeReview } = require('../utils/serializers');
 const { logActivity } = require('./activityService');
 const { deleteImage, uploadImage } = require('./storageService');
 const { pushEventToUser } = require('./realtimeRelayService');
+const { Prisma } = require('@prisma/client');
 
 const listReviews = async ({ userId = null, productId = null, includeHidden = false } = {}) => {
   const reviews = await prisma.review.findMany({
@@ -14,7 +15,15 @@ const listReviews = async ({ userId = null, productId = null, includeHidden = fa
     },
     orderBy: [{ isPinned: 'desc' }, { createdAt: 'desc' }],
   });
-  return reviews.map(serializeReview);
+  const verified = new Set();
+  if (productId && reviews.length) {
+    const reviewers = Prisma.join([...new Set(reviews.map((review) => review.userId))]);
+    const orders = await prisma.$queryRaw`SELECT DISTINCT "userId" FROM "Order"
+      WHERE "status" = 'DELIVERED' AND "userId" IN (${reviewers})
+        AND "orderItems" @> ${JSON.stringify([{ product: productId }])}::jsonb`;
+    for (const order of orders) verified.add(order.userId);
+  }
+  return reviews.map((review) => ({ ...serializeReview(review), verifiedPurchase: verified.has(review.userId) }));
 };
 
 const createReview = async (user, payload, file) => {

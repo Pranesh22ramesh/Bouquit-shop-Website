@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { userService } from "../api/userService";
 import { SITE_EVENTS, subscribeToSiteEvent } from "../lib/siteEvents";
@@ -38,20 +38,34 @@ const readGuestCart = () => {
 };
 
 export const CartProvider = ({ children }) => {
-  const { user, isAuthenticated } = useAuth();
-  const [items, setItems] = useState([]);
+  const { user } = useAuth();
+  return <SessionCartProvider key={user?.id || "guest"} isAuthenticated={Boolean(user)}>{children}</SessionCartProvider>;
+};
 
-  const loadCart = useCallback(async () => {
+const SessionCartProvider = ({ children, isAuthenticated }) => {
+  const [items, setItems] = useState(() => isAuthenticated ? [] : readGuestCart());
+  const active = useRef(false);
+  const pendingLoad = useRef(null);
+
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+
+  const loadCart = useCallback(() => {
     if (!isAuthenticated) {
       setItems(readGuestCart());
-      return;
+      return Promise.resolve();
     }
+    if (pendingLoad.current) return pendingLoad.current;
 
+    const fetchCart = async () => {
     try {
       let data = await userService.getCart();
       const guestItems = readGuestCart();
       if (guestItems.length) {
         for (let index = 0; index < guestItems.length; index += 1) {
+          if (!active.current) return;
           const guestItem = guestItems[index];
           if (!guestItem.productId || typeof guestItem.productId !== "string") continue;
           data = await userService.addToCart({
@@ -59,20 +73,24 @@ export const CartProvider = ({ children }) => {
             quantity: Math.min(99, Math.max(1, Number(guestItem.quantity) || 1)),
             customization: guestItem.customization || {},
           });
+          if (!active.current) return;
           localStorage.setItem(CART_KEY, JSON.stringify(guestItems.slice(index + 1)));
         }
         localStorage.removeItem(CART_KEY);
       }
-      setItems(data);
+      if (active.current) setItems(data);
     } catch (error) {
       console.error("Failed to load cart from API", error);
-      setItems([]);
+      if (active.current) setItems([]);
     }
+    };
+    pendingLoad.current = fetchCart().finally(() => { pendingLoad.current = null; });
+    return pendingLoad.current;
   }, [isAuthenticated]);
 
   useEffect(() => {
-    loadCart();
-  }, [loadCart, user?._id]);
+    if (isAuthenticated) loadCart();
+  }, [loadCart, isAuthenticated]);
 
   useEffect(() => {
     if (!isAuthenticated) return undefined;

@@ -1,1 +1,4 @@
 .githooks/* text eol=lf
+frontend/index.html text eol=lf
+frontend/dist/*.html text eol=lf
+frontend/dist/assets/*.js text eol=lf

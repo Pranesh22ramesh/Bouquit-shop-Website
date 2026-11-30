@@ -74,6 +74,7 @@ const updateProfile = async (userId, { fullName, email, phoneNumber, address, pa
   if (fullName !== undefined) payload.fullName = fullName;
   if (email !== undefined) {
     const normalizedEmail = String(email).trim().toLowerCase();
+    if (current.role === 'ADMIN' && current.email !== normalizedEmail) throw new ApiError(403, 'The owner email is managed in server settings');
     if (normalizedEmail === env.adminEmail && current.email !== env.adminEmail) throw new ApiError(403, 'That email address is unavailable');
     const existing = await userRepository.findByEmail(normalizedEmail);
 
@@ -103,12 +104,22 @@ const updateProfile = async (userId, { fullName, email, phoneNumber, address, pa
 };
 
 const deleteUser = async (userId) => {
+  await prisma.$transaction(async (tx) => {
+    const [customer] = await tx.$queryRaw`SELECT "role" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    if (!customer) throw new ApiError(404, 'User not found');
+    if (customer.role !== 'USER') throw new ApiError(403, 'Only customer accounts can be deleted');
+    // Detach order history explicitly. This fails safely if the schema has not been upgraded.
+    await tx.order.updateMany({ where: { userId }, data: { userId: null } });
+    await tx.user.delete({ where: { id: userId } });
+  });
   pushEventToUser(userId, 'account.deleted', {});
   require('./realtimeRelayService').disconnectUser(userId);
-  await prisma.user.delete({ where: { id: userId } });
 };
 
 const updateUserPassword = async (userId, password) => {
+  if ((await userRepository.findById(userId))?.role === 'ADMIN') {
+    throw new ApiError(403, 'Use your profile or account recovery to change the owner password');
+  }
   await updateSensitiveUser(userId, { passwordHash: await bcrypt.hash(password, 12) });
 
   pushEventToUser(userId, 'profile.changed', {});
@@ -116,6 +127,9 @@ const updateUserPassword = async (userId, password) => {
 };
 
 const setUserStatus = async (userId, isActive) => {
+  if (!isActive && (await userRepository.findById(userId))?.role === 'ADMIN') {
+    throw new ApiError(403, 'The owner account cannot be disabled here');
+  }
   const user = await updateSensitiveUser(userId, { isActive });
 
   if (!isActive) {
@@ -313,6 +327,12 @@ const toggleWishlist = async (userId, productId) => {
 
 const adminUpdateUserDetails = async (adminUserId, targetUserId, { fullName, email, phoneNumber, password, role }) => {
   const payload = {};
+  const target = await userRepository.findById(targetUserId);
+  if (!target) throw new ApiError(404, 'User not found');
+  if (target.role === 'ADMIN' && (password || (role && role.toUpperCase() !== 'ADMIN') || (email && email.toLowerCase() !== target.email))) {
+    throw new ApiError(403, 'Use account recovery or server settings to manage owner credentials');
+  }
+  if (role?.toUpperCase() === 'ADMIN' && target.role !== 'ADMIN') throw new ApiError(403, 'Only the configured owner may administer the shop');
   
   if (fullName) payload.fullName = fullName;
   if (phoneNumber !== undefined) payload.phoneNumber = phoneNumber || null;
@@ -320,6 +340,7 @@ const adminUpdateUserDetails = async (adminUserId, targetUserId, { fullName, ema
   
   if (email) {
     const normalizedEmail = String(email).toLowerCase();
+    if (normalizedEmail === env.adminEmail && target.email !== env.adminEmail) throw new ApiError(403, 'That email address is unavailable');
     const existing = await userRepository.findByEmail(normalizedEmail);
     if (existing && existing.id !== targetUserId) {
       throw new ApiError(409, 'Email address is already registered to another user');

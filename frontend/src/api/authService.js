@@ -1,8 +1,10 @@
-import api from "./axios";
-import { clearAccessToken, setAccessToken } from "../lib/authStorage";
+import api, { refreshSessionRequest, waitForRefresh } from "./axios";
+import { advanceSessionVersion, clearAccessToken, getSessionVersion, setAccessToken } from "../lib/authStorage";
 
 const applySession = (session) => {
+  advanceSessionVersion();
   if (session?.token) setAccessToken(session.token);
+  else clearAccessToken();
   return session?.user ?? null;
 };
 
@@ -23,21 +25,26 @@ export const authService = {
   },
 
   async logout() {
+    advanceSessionVersion();
     try {
+      await waitForRefresh();
       await api.post("/auth/logout");
     } finally {
       clearAccessToken();
     }
   },
 
-  async me() {
-    const { data } = await api.get("/auth/me");
+  async me(signal) {
+    const { data } = await api.get("/auth/me", { signal });
     return data;
   },
 
   async refresh() {
-    const { data } = await api.post("/auth/refresh");
-    return applySession(data);
+    const version = getSessionVersion();
+    const { data } = await refreshSessionRequest(version);
+    if (version !== getSessionVersion()) return null;
+    if (data?.token) setAccessToken(data.token);
+    return data?.user ?? null;
   },
 
   async forgotPassword(email) {

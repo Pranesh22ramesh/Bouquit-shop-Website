@@ -30,7 +30,7 @@ router.post(
 router.post(
   '/login',
   authIpLimiter,
-  strictRequest({ body: ['email', 'password'] }),
+  strictRequest({ body: ['email', 'password', 'code'] }),
   authController.loginValidators,
   validateRequest,
   authAccountLimiter('login', emailIdentity),
@@ -40,7 +40,7 @@ router.post(
 router.post(
   '/admin/login',
   authIpLimiter,
-  strictRequest({ body: ['email', 'password'] }),
+  strictRequest({ body: ['email', 'password', 'code'] }),
   authController.loginValidators,
   validateRequest,
   authAccountLimiter('login', emailIdentity),

@@ -2,7 +2,7 @@ const { createHmac, timingSafeEqual } = require('node:crypto');
 const { prisma } = require('../config/prisma');
 const { ApiError } = require('../utils/apiError');
 const { getInvoice, today } = require('./billingService');
-const { invoicePdf } = require('./invoicePdf');
+const { loadInvoiceDocument, renderInvoiceBytes } = require('./invoiceDocuments');
 
 const active = process.env.WHATSAPP_ENABLED === 'true';
 const version = process.env.WHATSAPP_GRAPH_VERSION;
@@ -45,15 +45,11 @@ async function graph(path, body, fetcher) {
 }
 
 async function uploadPdf(invoice, original, fetcher) {
-  const pdf = invoicePdf(invoice, { original });
-  const chunks = [];
-  pdf.on('data', (chunk) => chunks.push(chunk));
-  const done = new Promise((resolve, reject) => { pdf.once('end', resolve); pdf.once('error', reject); });
-  pdf.end();
-  await done;
+  const archived = await loadInvoiceDocument(invoice.id, { kind: original ? 'original' : 'paid' });
+  const pdf = archived || await renderInvoiceBytes(invoice, original);
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
-  form.append('file', new Blob(chunks, { type: 'application/pdf' }), invoice.number + '.pdf');
+  form.append('file', new Blob([pdf], { type: 'application/pdf' }), invoice.number + '.pdf');
   const result = await graph('/media', form, fetcher);
   if (!result.id) throw new Error('No media identifier received.');
   return result.id;

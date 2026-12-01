@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { mkdir, readFile, writeFile } = require('node:fs/promises');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -106,11 +106,24 @@ test('concurrent payment attempts cannot overpay and the request can be retried'
 
 test('PDF originals and paid copies are flattened downloads and totals reconcile', async () => {
   await mkdir(artifacts, { recursive: true });
-  for (const [name, suffix] of [['credit-original', '?copy=original'], ['credit-paid', '']]) {
-    const pdf = await request('/api/billing/invoices/' + creditInvoice + '/pdf' + suffix, { cookie: ownerCookie });
+  const path = '/api/billing/invoices/' + creditInvoice;
+  const owner = { cookie: ownerCookie };
+  assert.equal((await request(path + '/documents')).status, 401);
+  assert.equal((await request(path + '/pdf?revision=1')).status, 401);
+  const versions = await request(path + '/documents', owner);
+  assert.equal(versions.status, 200);
+  assert.deepEqual(versions.body.map(({ revision, kind }) => [revision, kind]), [[2, 'paid'], [1, 'original']]);
+  assert.equal((await request(path + '/pdf?revision=3', owner)).status, 404);
+  for (const [name, suffix, revision] of [['credit-original', '?copy=original', 1], ['credit-paid', '', 2]]) {
+    const pdf = await request(path + '/pdf' + suffix, owner);
     assert.equal(pdf.status, 200);
     assert.match(pdf.body.subarray(0, 10).toString(), /^%PDF/);
     assert.doesNotMatch(pdf.body.toString('latin1'), /\/AcroForm|\/Subtype \/Widget/);
+    const stored = await request(path + '/pdf?revision=' + revision, owner);
+    assert.equal(stored.status, 200);
+    assert.deepEqual(stored.body, pdf.body);
+    assert.equal(createHash('sha256').update(stored.body).digest('hex'),
+      versions.body.find((version) => version.revision === revision).sha256);
     await writeFile(join(artifacts, name + '.pdf'), pdf.body);
   }
   const expense = await request('/api/billing/expenses', { cookie: ownerCookie, method: 'POST',
@@ -194,6 +207,7 @@ test('reversal, void and reissue preserve history and reconcile on the effective
   const invoicePath = '/invoices/' + id;
   const original = (await call(invoicePath)).body;
   assert.equal(original.received, 46000);
+  const originalPdf = (await call(invoicePath + '/pdf')).body;
   const reversal = '/payments/' + original.payments[0].id + '/reverse';
   const correction = { requestId: randomUUID(), reason: 'Synthetic payment was recorded incorrectly' };
   assert.equal((await call(reversal, { ...correction, code: 'not-a-code' })).status, 422);
@@ -212,6 +226,13 @@ test('reversal, void and reissue preserve history and reconcile on the effective
   assert.equal(voided.total, 46000);
   assert.equal(voided.initialPayment, 46000);
   assert.equal(voided.voidReason, 'Synthetic correction approved');
+  const documents = await call(invoicePath + '/documents');
+  assert.deepEqual(documents.body.map(({ revision, kind }) => [revision, kind]), [[3, 'voided'], [2, 'reversed'], [1, 'original']]);
+  assert.deepEqual((await call(invoicePath + '/pdf?copy=original')).body, originalPdf);
+  const voidedPdf = (await call(invoicePath + '/pdf')).body;
+  assert.notDeepEqual(voidedPdf, originalPdf);
+  assert.deepEqual((await call(invoicePath + '/pdf?revision=3')).body, voidedPdf);
+  await writeFile(join(artifacts, 'cash-voided.pdf'), voidedPdf);
   const replacement = await call('/invoices', { ...input, requestId: randomUUID(), replaces: id, kind: 'credit',
     dueDate: today, lines: [{ name: 'Replacement bouquet', quantity: 1, rate: '470.00' }] });
   assert.equal(replacement.status, 200);

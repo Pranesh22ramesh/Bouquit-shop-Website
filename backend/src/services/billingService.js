@@ -2,6 +2,7 @@ const { Prisma } = require('@prisma/client');
 const { prisma } = require('../config/prisma');
 const { ApiError } = require('../utils/apiError');
 const { hashToken } = require('../utils/token');
+const { archiveInvoice } = require('./invoiceDocuments');
 
 const maximum = 2_000_000_000;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -164,6 +165,7 @@ async function createInvoice(input, actor) {
       await tx.$executeRaw`INSERT INTO billing.payment (invoice_id, amount, paid_on, method, created_by)
         VALUES (${invoice.id}::uuid, ${value.initialPayment}, ${value.billDate}::date, ${value.method}, ${actor})`;
     }
+    await archiveInvoice(tx, invoice, 'original');
     await audit(tx, actor, replaces ? 'invoice.reissued' : 'invoice.finalized', invoice.id);
     if (draft) await tx.$executeRaw`DELETE FROM billing.draft WHERE id = ${key}::uuid AND owner_id = ${actor}`;
     return invoice;
@@ -208,11 +210,13 @@ async function applyPayment(input, actor) {
       }
       await tx.$executeRaw`INSERT INTO billing.payment (invoice_id, batch_id, amount, paid_on, method, notes, created_by)
         VALUES (${id}::uuid, ${batch.id}::uuid, ${amount}, ${paidOn}::date, ${method}, ${notes}, ${actor})`;
-      await tx.$executeRaw`UPDATE billing.invoice SET received = received + ${amount} WHERE id = ${id}::uuid`;
+      const [updated] = await tx.$queryRaw`UPDATE billing.invoice SET received = received + ${amount}
+        WHERE id = ${id}::uuid RETURNING ${invoiceFields}`;
+      await archiveInvoice(tx, updated, updated.balance === 0 ? 'paid' : 'partial');
       await audit(tx, actor, 'payment.recorded', id);
     }
     return batch;
-  });
+  }, { timeout: 30_000 });
 }
 
 async function getInvoice(id) {
@@ -372,4 +376,4 @@ const auditHistory = (page) => prisma.$queryRaw`SELECT id::text, action, target,
   FROM billing.audit ORDER BY id DESC LIMIT 50 OFFSET ${pageOffset(page ?? '1')}`;
 
 module.exports = { applyPayment, audit, auditHistory, createCustomer, createInvoice, customers, expenses, getInvoice, history,
-  money, normalizeInvoice, products, recordExpense, report, saveProduct, statement, today, uuid };
+  invoiceFields, money, normalizeInvoice, products, recordExpense, report, saveProduct, statement, today, uuid };

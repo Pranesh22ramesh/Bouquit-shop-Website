@@ -1,6 +1,7 @@
 const { prisma } = require('../config/prisma');
 const { ApiError } = require('../utils/apiError');
-const { audit, today, uuid } = require('./billingService');
+const { audit, invoiceFields, today, uuid } = require('./billingService');
+const { archiveInvoice } = require('./invoiceDocuments');
 
 function inputFor(input) {
   const requestId = uuid(input.requestId, 'Request ID');
@@ -36,7 +37,9 @@ async function reversePayment(id, input, actor, authorize) {
     await authorize(tx);
     await tx.$executeRaw`INSERT INTO billing.payment_reversal (payment_id, request_id, reversed_on, reason, actor)
       VALUES (${paymentId}::uuid, ${requestId}::uuid, ${effective}::date, ${reason}, ${actor})`;
-    await tx.$executeRaw`UPDATE billing.invoice SET received = received - ${row.amount} WHERE id = ${row.invoiceId}::uuid`;
+    const [updated] = await tx.$queryRaw`UPDATE billing.invoice SET received = received - ${row.amount}
+      WHERE id = ${row.invoiceId}::uuid RETURNING ${invoiceFields}`;
+    await archiveInvoice(tx, updated, 'reversed');
     await audit(tx, actor, 'payment.reversed', paymentId);
     return { id: paymentId };
   });
@@ -57,7 +60,9 @@ async function voidInvoice(id, input, actor, authorize) {
     await authorize(tx);
     await tx.$executeRaw`INSERT INTO billing.invoice_void (invoice_id, request_id, voided_on, reason, actor)
       VALUES (${invoiceId}::uuid, ${requestId}::uuid, ${effective}::date, ${reason}, ${actor})`;
-    await tx.$executeRaw`UPDATE billing.invoice SET voided_on = ${effective}::date WHERE id = ${invoiceId}::uuid`;
+    const [updated] = await tx.$queryRaw`UPDATE billing.invoice SET voided_on = ${effective}::date
+      WHERE id = ${invoiceId}::uuid RETURNING ${invoiceFields}`;
+    await archiveInvoice(tx, updated, 'voided');
     await audit(tx, actor, 'invoice.voided', invoiceId);
     return { id: invoiceId };
   });

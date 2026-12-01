@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { api, download } from './api';
+import { discardOfflineDraft, readOfflineDraft, saveOfflineDraft, unlockOfflineDraft } from './offlineDraft';
 import './style.css';
 
 const views = ['Dashboard', 'New Bill', 'Customers', 'Credit & Balance', 'Bill History', 'Products', 'Expenses', 'Daily Closing', 'Sales Analytics', 'WhatsApp Logs', 'Audit History', 'Settings'];
@@ -92,12 +93,17 @@ function Brand() {
   return <div className="brand"><strong>Midhunya’s Petals</strong><span>Billing · Karur</span></div>;
 }
 
-function NewBillScreen({ onCreated, online, replacement }) {
+function NewBillScreen({ onCreated, online, replacement, ownerId }) {
   const [selected, setSelected] = useState(replacement);
   const [revision, setRevision] = useState(0);
   const [reset, setReset] = useState(0);
   const state = useLoad('/drafts', revision);
   const action = useSubmit();
+  const recovery = useSubmit();
+  const [stored, setStored] = useState(() => {
+    try { return readOfflineDraft(); } catch { return null; }
+  });
+  const passphrase = React.useRef(null);
   const reload = () => setRevision((value) => value + 1);
   const open = (draft) => { setSelected(draft); setReset((value) => value + 1); };
   return <>
@@ -125,11 +131,35 @@ function NewBillScreen({ onCreated, online, replacement }) {
       <Status {...action} />
       {selected && <button onClick={() => open(null)}>Start another bill</button>}
     </details>
-    <NewBill key={reset} savedDraft={selected} onCreated={onCreated} online={online} onSaved={reload} />
+    {stored && <details className="card">
+      <summary>Recover encrypted draft</summary>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const input = passphrase.current;
+        const secret = input.value;
+        input.value = '';
+        recovery.run(async () => {
+          const draft = await unlockOfflineDraft(ownerId, secret, stored);
+          open({ ...draft, localCopy: stored });
+        }, 'Draft recovered. Save it to sync your changes.');
+      }}>
+        <label>Draft passphrase<input ref={passphrase} type="password" autoComplete="off" maxLength={128} required /></label>
+        <div className="actions">
+          <button disabled={recovery.busy}>Unlock draft</button>
+          <button type="button" disabled={recovery.busy} onClick={() => {
+            if (!window.confirm('Remove this encrypted draft from this browser?')) return;
+            recovery.run(() => { discardOfflineDraft(stored); setStored(null); });
+          }}>Remove encrypted copy</button>
+        </div>
+      </form>
+      <Status {...recovery} />
+    </details>}
+    <NewBill key={reset} savedDraft={selected} onCreated={onCreated} online={online} onSaved={reload}
+      ownerId={ownerId} stored={stored} setStored={setStored} />
   </>;
 }
 
-function NewBill({ onCreated, savedDraft, online, onSaved }) {
+function NewBill({ onCreated, savedDraft, online, onSaved, ownerId, stored, setStored }) {
   const initial = savedDraft?.body || {};
   const [kind, setKind] = useState(initial.kind || 'cash');
   const [lines, setLines] = useState(() => initial.lines?.map((line) => ({ ...line, key: crypto.randomUUID() })) || [emptyLine()]);
@@ -137,8 +167,10 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
   const [customerId, selectCustomer] = useState(initial.customerId || '');
   const [requestId] = useState(() => savedDraft?.id || crypto.randomUUID());
   const [version, setVersion] = useState(savedDraft?.version || 0);
-  const [queued, setQueued] = useState(null);
+  const [queued, setQueued] = useState(savedDraft?.localCopy ? initial : null);
+  const [localCopy, setLocalCopy] = useState(savedDraft?.localCopy || null);
   const form = React.useRef(null);
+  const passphrase = React.useRef(null);
   const customers = useLoad('/customers?' + params({ search }));
   const products = useLoad('/products');
   const action = useSubmit();
@@ -155,6 +187,13 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
     const result = await api('/drafts/' + requestId, { method: 'PUT', body: { version, body: snapshot } });
     setVersion(result.version);
     setQueued(null);
+    if (localCopy) {
+      try {
+        discardOfflineDraft(localCopy);
+        setStored(readOfflineDraft());
+      } catch { /* The server copy is already safe. */ }
+      setLocalCopy(null);
+    }
     onSaved();
   }
 
@@ -166,11 +205,11 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
   }, [online, queued]);
 
   useEffect(() => {
-    if (!queued) return;
+    if (!queued || localCopy) return;
     const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [queued]);
+  }, [queued, localCopy]);
 
   function submit(event) {
     event.preventDefault();
@@ -231,7 +270,8 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
       <Field label="Notes"><textarea name="notes" maxLength={800} defaultValue={initial.notes} /></Field>
       <div className="total"><span>Estimated total</span><strong>{display(total)}</strong></div>
       <Status {...action} />
-      {queued && <p role="status">Draft queued in this tab. Keep it open until the draft syncs.</p>}
+      {queued && <p role="status">{localCopy ? 'Encrypted draft saved on this browser for up to 24 hours. Save the draft when online to sync.'
+        : 'Draft queued in this tab. Keep it open until the draft syncs.'}</p>}
       <div className="actions">
         <button className="primary" disabled={action.busy || !online || Boolean(queued)}>Finalize bill</button>
         <button type="button" disabled={action.busy} onClick={() => {
@@ -239,8 +279,25 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
           if (!online) { setQueued(snapshot); return; }
           action.run(() => persist(snapshot), 'Draft saved.');
         }}>Save draft</button>
-        {queued && <button type="button" onClick={() => setQueued(null)}>Clear queued save</button>}
+        {queued && !localCopy && <button type="button" onClick={() => setQueued(null)}>Clear queued save</button>}
       </div>
+      {!online && <details>
+        <summary>Keep an encrypted copy on this browser</summary>
+        <p>Use a separate passphrase to recover the draft after you sign in again. The copy expires after 24 hours.</p>
+        <label>New draft passphrase<input ref={passphrase} type="password" autoComplete="new-password" maxLength={128} /></label>
+        <button type="button" disabled={action.busy} onClick={() => {
+          const secret = passphrase.current.value;
+          passphrase.current.value = '';
+          if (stored && !window.confirm('Replace the encrypted draft already saved in this browser?')) return;
+          const body = formFields();
+          action.run(async () => {
+            const copy = await saveOfflineDraft(ownerId, secret, { id: requestId, version, body });
+            setLocalCopy(copy);
+            setStored(copy);
+            setQueued(body);
+          }, 'Encrypted draft saved.');
+        }}>Save encrypted copy</button>
+      </details>}
     </section>
   </form>;
 }
@@ -322,6 +379,7 @@ function CorrectionForm({ endpoint, title, onSaved }) {
 function Invoice({ id, back, onSelect, onReplace }) {
   const [revision, setRevision] = useState(0);
   const state = useLoad('/invoices/' + id, revision);
+  const documents = useLoad('/invoices/' + id + '/documents', revision);
   const reload = () => setRevision((value) => value + 1);
   const action = useSubmit();
   return <section className="card">
@@ -354,6 +412,17 @@ function Invoice({ id, back, onSelect, onReplace }) {
           onClick={() => action.run(() => download('/invoices/' + id + '/pdf?copy=original', invoice.number + '-original.pdf'))}>Original PDF</button>}
         {invoice.voidedOn && !invoice.replacementId && <button onClick={() => onReplace(invoice)}>Create replacement</button>}
       </div>
+      <details>
+        <summary>PDF history</summary>
+        <Data state={documents}>{(versions) => versions.length ? <ul>{versions.map((version) => (
+          <li key={version.revision}>
+            <button disabled={action.busy} className="text-button" onClick={() => action.run(() =>
+              download('/invoices/' + id + '/pdf?revision=' + version.revision, invoice.number + '-r' + version.revision + '.pdf'))}>
+              Revision {version.revision} · {version.kind}
+            </button>
+          </li>
+        ))}</ul> : <p>This bill has no archived PDF versions.</p>}</Data>
+      </details>
       <Status {...action} />
     </>}</Data>
   </section>;
@@ -640,6 +709,7 @@ function Workspace({ session, signOut }) {
   const [online, setOnline] = useState(navigator.onLine);
   const action = useSubmit();
   useEffect(() => {
+    try { readOfflineDraft(); } catch { /* Browser storage can be disabled. */ }
     const sync = () => setOnline(navigator.onLine);
     window.addEventListener('online', sync);
     window.addEventListener('offline', sync);
@@ -672,7 +742,7 @@ function Workspace({ session, signOut }) {
       </div>
       {invoice ? <Invoice key={invoice} id={invoice} back={() => setInvoice(null)} onSelect={onSelect} onReplace={replace} /> : <>
         {view === 'Dashboard' && <Report dashboard onSelect={onSelect} revision={revision} />}
-        {view === 'New Bill' && <NewBillScreen replacement={replacement} online={online}
+        {view === 'New Bill' && <NewBillScreen replacement={replacement} online={online} ownerId={session.ownerId}
           onCreated={(bill) => { setReplacement(null); setInvoice(bill.id); setView('Bill History'); setRevision(revision + 1); }} />}
         {view === 'Customers' && <Customers key="all" onSelect={onSelect} />}
         {view === 'Credit & Balance' && <Customers key="credit" credit onSelect={onSelect} />}

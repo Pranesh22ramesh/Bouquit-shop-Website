@@ -15,6 +15,7 @@ const billing = require('../services/billingService');
 const corrections = require('../services/billingCorrections');
 const drafts = require('../services/billingDraftService');
 const { invoicePdf, statementPdf } = require('../services/invoicePdf');
+const { listInvoiceDocuments, loadInvoiceDocument } = require('../services/invoiceDocuments');
 const whatsapp = require('../services/whatsappService');
 
 const router = express.Router();
@@ -79,7 +80,7 @@ router.post('/session', authIpLimiter, fields('email', 'password', 'code'), logi
       await billing.audit(tx, user.id, 'owner.signed_in', null);
     });
     res.cookie(cookieName, token, { ...cookie, maxAge: lifetime });
-    res.json({ name: user.fullName, expiresAt: expires });
+    res.json({ ownerId: user.id, name: user.fullName, expiresAt: expires });
   }));
 
 router.use(asyncHandler(async (req, res, next) => {
@@ -94,7 +95,7 @@ router.use(asyncHandler(async (req, res, next) => {
   next();
 }), authenticatedLimiter);
 
-router.get('/session', query(), route(({ user }) => ({ name: user.fullName, expiresAt: user.expiresAt })));
+router.get('/session', query(), route(({ user }) => ({ ownerId: user.id, name: user.fullName, expiresAt: user.expiresAt })));
 router.delete('/session', query(), asyncHandler(async (req, res) => {
   await prisma.$executeRaw`DELETE FROM billing.session WHERE digest = ${req.billingSession}`;
   res.clearCookie(cookieName, cookie).json({ ok: true });
@@ -148,10 +149,25 @@ route(({ body, user }) => billing.createInvoice(body, user.id)));
 router.get('/invoices/:id', id(), route(({ params }) => billing.getInvoice(params.id)));
 router.post('/invoices/:id/void', authIpLimiter, id('code', 'reason', 'requestId'), correction(corrections.voidInvoice));
 router.post('/payments/:id/reverse', authIpLimiter, id('code', 'reason', 'requestId'), correction(corrections.reversePayment));
-router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy'] }), asyncHandler(async (req, res) => {
+router.get('/invoices/:id/documents', id(), route(async ({ params }) => {
+  const invoice = await billing.getInvoice(params.id);
+  return listInvoiceDocuments(invoice.id);
+}));
+router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy', 'revision'] }), asyncHandler(async (req, res) => {
+  const { copy, revision } = req.query;
+  if ((copy !== undefined && copy !== 'original') ||
+      (revision !== undefined && (copy || !/^[1-9]\d{0,8}$/.test(revision)))) {
+    throw new ApiError(400, 'Invalid invoice PDF copy.');
+  }
   const invoice = await billing.getInvoice(req.params.id);
+  const archived = await loadInvoiceDocument(invoice.id, {
+    kind: copy ? 'original' : null, revision: revision ? Number(revision) : null,
+  });
+  if (!archived && revision) throw new ApiError(404, 'Invoice PDF revision not found.');
   await billing.audit(prisma, req.user.id, 'invoice.downloaded', invoice.id);
-  sendPdf(res, invoicePdf(invoice, { original: req.query.copy === 'original' }), invoice.number + '.pdf');
+  const name = invoice.number + (revision ? '-r' + revision : copy ? '-original' : '') + '.pdf';
+  if (archived) return res.type('application/pdf').attachment(name).send(archived);
+  sendPdf(res, invoicePdf(invoice, { original: copy === 'original' }), name);
 }));
 router.post('/payments', fields('requestId', 'customerId', 'paidOn', 'method', 'notes', 'allocations'),
   route(({ body, user }) => billing.applyPayment(body, user.id)));

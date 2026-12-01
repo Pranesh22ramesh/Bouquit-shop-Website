@@ -28,10 +28,11 @@ async function main() {
   await prisma.$executeRaw`INSERT INTO billing.recovery_code (user_id, digest) VALUES (${owner.id}, ${digest})`;
   await mkdir(artifactDir, { recursive: true });
   const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge' });
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  let page = await context.newPage();
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
-  await page.addInitScript(() => {
+  await context.addInitScript(() => {
     window.violations = [];
     addEventListener('securitypolicyviolation', ({ violatedDirective }) => window.violations.push(violatedDirective));
   });
@@ -85,6 +86,39 @@ async function main() {
     assert.equal(await page.getByRole('button', { name: 'Finalize bill' }).isDisabled(), true);
     await page.context().setOffline(false);
     await page.getByText('Offline draft synced.').waitFor();
+    await page.getByLabel('Particulars').fill('Recovered Hand Bouquet');
+    const draftPassphrase = randomBytes(24).toString('hex');
+    await page.context().setOffline(true);
+    await page.getByText('Keep an encrypted copy on this browser').click();
+    await page.getByLabel('New draft passphrase').fill(draftPassphrase);
+    await page.getByRole('button', { name: 'Save encrypted copy' }).click();
+    await page.getByText('Encrypted draft saved.', { exact: true }).waitFor();
+    const browserCopy = await page.evaluate(() => localStorage.getItem('petals-encrypted-draft-v1'));
+    assert.ok(browserCopy);
+    assert.ok(!browserCopy.includes('Recovered Hand Bouquet'));
+    assert.ok(!browserCopy.includes('Synthetic Browser Customer'));
+    assert.ok(!browserCopy.includes(draftPassphrase));
+    const sameContext = page.context();
+    const recoveredPage = await sameContext.newPage();
+    recoveredPage.on('pageerror', (error) => failures.push(error.message));
+    await page.close();
+    await sameContext.setOffline(false);
+    await recoveredPage.goto(billingOrigin);
+    await recoveredPage.getByRole('navigation', { name: 'Billing' }).getByRole('button', { name: 'New Bill' }).click();
+    await recoveredPage.getByText('Recover encrypted draft').click();
+    await recoveredPage.getByLabel('Draft passphrase', { exact: true }).fill('deliberately wrong passphrase');
+    await recoveredPage.getByRole('button', { name: 'Unlock draft' }).click();
+    await recoveredPage.getByText('This draft could not be unlocked. Check its passphrase.').waitFor();
+    await recoveredPage.getByLabel('Draft passphrase', { exact: true }).fill(draftPassphrase);
+    await recoveredPage.getByRole('button', { name: 'Unlock draft' }).click();
+    await recoveredPage.getByText('Draft recovered. Save it to sync your changes.').waitFor();
+    assert.equal(await recoveredPage.getByLabel('Particulars').inputValue(), 'Recovered Hand Bouquet');
+    assert.equal(await recoveredPage.getByRole('button', { name: 'Finalize bill' }).isDisabled(), true);
+    await recoveredPage.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await recoveredPage.getByText('Draft saved.', { exact: true }).waitFor();
+    assert.equal(await recoveredPage.evaluate(() => localStorage.getItem('petals-encrypted-draft-v1')), null);
+    page = recoveredPage;
+    await page.setViewportSize({ width: 1440, height: 900 });
     await capture('billing-new-invoice-1440');
     await page.getByRole('button', { name: 'Finalize bill' }).click();
     await page.getByRole('heading', { name: /MP-.*Paid/ }).waitFor();
@@ -95,7 +129,7 @@ async function main() {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor();
     assert.deepEqual(failures, []);
-    console.log('Edge verified 15 public viewports, quote preview, owner sign-in, dashboard, offline draft sync, cash bill, PDF download and sign-out.');
+    console.log('Edge verified 15 public viewports, quote preview, owner sign-in, offline sync, encrypted draft recovery, cash bill, PDF download and sign-out.');
   } finally {
     await browser.close();
   }

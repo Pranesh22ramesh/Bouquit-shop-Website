@@ -1,5 +1,14 @@
 # Storefront and billing upgrade
 
+## Invoice archives and draft recovery
+
+- A fresh PostgreSQL check reached the configured production runtime and session pools with TLS required. Both rejected the saved passwords. Render and Supabase displayed sign-in screens. Production backup, migration, live SEO diagnosis, and promotion remain blocked.
+- Finalization, partial payments, settlement, reversal and void now store flattened PDF bytes and SHA-256 hashes in the same transaction as the ledger change. The owner can download each version from PDF History. Invoices issued before the migration can still be rendered from their ledger records. The archive holds versions from the first subsequent change onward.
+- Offline draft recovery keeps one optional AES-GCM encrypted copy in the current browser for up to 24 hours. The owner must sign in and enter the separate draft passphrase to recover it. The existing draft ID and version checks protect sync, and finalization still requires connectivity.
+- The isolated checkout suite, 15 backend tests, 10 billing API tests and mocked WhatsApp tests passed. Invoice PDF checks covered private access, published hashes, byte equality, unchanged originals after voiding, and flattened A4 output. Local credit-original, credit-paid, and cash-voided samples rendered and were visually checked. Exact overlay still needs the original image file.
+- Edge passed 15 storefront viewport checks and the billing workflow, including tab closure, wrong-passphrase rejection, correct recovery, draft sync, ciphertext removal, finalization, and PDF download. Production builds for both apps passed.
+- The isolated PostgreSQL restore recovered 31 invoices, 37 cash movements, and 12 archived PDFs. All PDF hashes and ledger totals reconciled. RLS was enabled, browser roles had no read access, and the history trigger rejected an attempted update. The Git history scan found zero secrets.
+
 ## 1 December follow-up
 
 - Confirmed HTTP 200 on the correct Render service health and old catalog routes. The upgraded catalog and the live Vercel health proxy return 404. Fixed the Render hostname in both storefront configurations, the billing proxy, the Render blueprint and the reminder workflow. The existing storefront Vercel project uses the `frontend` root. Created the separate `karurflowershop-billing` project.
@@ -67,9 +76,9 @@ The Cloud API and scheduled workflow require owner approval of messaging costs, 
 
 ## Material limits
 
-- Production Render and Supabase remain unverified. Both the direct backend health URL and the existing storefront proxy health URL returned HTTP 404. The existing legal and reset-email release checks still require evidence. There has been no production migration or billing deployment.
+- Production Render and Supabase settings remain unverified. Render's direct health URL returns HTTP 200. The existing storefront proxy health URL returns HTTP 404. The existing legal and reset-email release checks still require evidence. There has been no production migration or billing deployment.
 - Offline draft saves stay in the open tab until reconnection. They do not survive a browser restart. The server issues invoice numbers and records financial changes only after reconnection.
-- Billing still needs versioned PDF byte storage, dedicated backup UI, a full reconciliation workflow, and richer sales trends and product reports. Reversals are recorded in the ledger. They do not initiate external refunds.
+- Billing still needs a dedicated backup UI, a full reconciliation workflow, and richer sales trends and product reports. Reversals are recorded in the ledger.
 - Storefront work remains for full Tamil localization, verified delivery and pickup settings, and an inventory grounded assistant. The two studio forms prepare WhatsApp quote requests with colour swatches. They do not render a finished bouquet or quote a price.
 - PDF exports are capped at 50 invoices and 1,200 items per download. Original copies reproduce the finalized invoice snapshot with its initial payment.
 - The invoices do not calculate GST. Confirm whether the shop can issue this invoice format for its transactions before using it in production.

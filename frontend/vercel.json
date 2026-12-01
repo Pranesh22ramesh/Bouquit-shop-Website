@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://bouquit-shop-backend.onrender.com/api/:path*"
+      "destination": "https://bouquit-shop-website.onrender.com/api/:path*"
     },
     {
       "source": "/uploads/:path*",
-      "destination": "https://bouquit-shop-backend.onrender.com/uploads/:path*"
+      "destination": "https://bouquit-shop-website.onrender.com/uploads/:path*"
     },
     {
       "source": "/(.*)",
@@ -22,7 +22,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://bouquit-shop-backend.onrender.com https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://bouquit-shop-website.onrender.com https://*.supabase.co wss://*.supabase.co; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
         },
         {
           "key": "X-Content-Type-Options",

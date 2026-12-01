@@ -45,6 +45,8 @@ const serializeUser = (user) => ({
   name: user.fullName,
   fullName: user.fullName,
   email: user.email,
+  emailVerified: Boolean(user.emailVerifiedAt),
+  emailVerificationRequired: Boolean(user.emailVerificationRequired),
   phoneNumber: user.phoneNumber || '',
   mobile: user.phoneNumber || '',
   address: user.address || '',

@@ -8,10 +8,11 @@ import FAQ from "./components/FAQ.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 const FlowerStudioPage = lazy(() => import("./pages/FlowerStudioPage.jsx"));
 const GiftFinderPage = lazy(() => import("./pages/GiftFinderPage.jsx"));
+const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage.jsx"));
 
 import { Suspense, lazy } from "react";
 
-const HomePage = lazy(() => import("./pages/HomePage.jsx"));
+import HomePage from "./pages/HomePage.jsx";
 const ReviewPage = lazy(() => import("./pages/ReviewPage.jsx"));
 const CartPage = lazy(() => import("./pages/CartPage.jsx"));
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage.jsx"));
@@ -59,6 +60,7 @@ const App = () => {
         <Route path="forgot-password" element={<ForgotPasswordPage />} />
         <Route path="reset-password/:token" element={<ResetPasswordPage />} />
         <Route path="signup" element={<SignupPage />} />
+        <Route path="verify-email" element={<VerifyEmailPage />} />
         <Route element={<ProtectedRoute />}>
           <Route path="order-confirmation" element={<OrderConfirmationPage />} />
           <Route path="my-orders" element={<MyOrdersPage />} />

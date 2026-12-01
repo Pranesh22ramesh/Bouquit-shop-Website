@@ -49,8 +49,14 @@ const lock = (tx, key) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextex
 const invoiceFields = Prisma.sql`id, 'MP-' || lpad(number::text, greatest(6, length(number::text)), '0') AS number,
   customer_id AS "customerId", customer_name AS "customerName", customer_phone AS "customerPhone",
   bill_date::text AS "billDate", due_date::text AS "dueDate", kind, lines, notes, total, received,
-  initial_payment AS "initialPayment", total - received AS balance,
-  CASE WHEN received = total THEN 'Paid' WHEN received > 0 THEN 'Partially paid' ELSE 'Pending' END AS status`;
+  initial_payment AS "initialPayment", CASE WHEN voided_on IS NOT NULL THEN 0 ELSE total - received END AS balance,
+  voided_on::text AS "voidedOn", replaces,
+  CASE WHEN voided_on IS NOT NULL THEN 'Void' WHEN received = total THEN 'Paid' WHEN received > 0 THEN 'Partially paid' ELSE 'Pending' END AS status`;
+
+const billedMovements = Prisma.sql`
+  SELECT customer_id, kind, bill_date AS effective, total, total - initial_payment AS credit FROM billing.invoice
+  UNION ALL
+  SELECT customer_id, kind, voided_on, -total, -(total - initial_payment) FROM billing.invoice WHERE voided_on IS NOT NULL`;
 
 async function insertCustomer(tx, { name, phone, confirmDuplicate, requestId = null }, actor) {
   if (requestId) {
@@ -108,6 +114,7 @@ function normalizeInvoice(input) {
     : { name: text(input.customerName, 'Customer name', 100), phone: phone(input.customerPhone), confirmDuplicate: input.confirmDuplicate === true };
   return {
     kind, billDate, dueDate, lines, total, initialPayment, customer,
+    replaces: input.replaces ? uuid(input.replaces, 'Original invoice') : null,
     method: initialPayment ? paymentMethod(input.method) : null,
     notes: text(input.notes, 'Notes', 800, false),
   };
@@ -116,7 +123,8 @@ function normalizeInvoice(input) {
 async function createInvoice(input, actor) {
   const key = uuid(input.requestId, 'Request ID');
   const value = normalizeInvoice(input);
-  const fingerprint = hashToken(JSON.stringify(value));
+  const { replaces, ...legacyValue } = value;
+  const fingerprint = hashToken(JSON.stringify(replaces ? value : legacyValue));
   return prisma.$transaction(async (tx) => {
     await lock(tx, 'invoice:' + key);
     const [existing] = await tx.$queryRaw`SELECT ${invoiceFields}, fingerprint FROM billing.invoice WHERE idem_key = ${key}::uuid`;
@@ -137,18 +145,26 @@ async function createInvoice(input, actor) {
     } else {
       customer = await insertCustomer(tx, value.customer, actor);
     }
+    if (replaces) {
+      const [old] = await tx.$queryRaw`SELECT customer_id AS "customerId", voided_on::text AS "voidDate"
+        FROM billing.invoice WHERE id = ${replaces}::uuid FOR UPDATE`;
+      const [replacement] = await tx.$queryRaw`SELECT 1 FROM billing.invoice WHERE replaces = ${replaces}::uuid`;
+      if (!old?.voidDate || old.customerId !== customer.id || value.billDate < old.voidDate || replacement) {
+        throw new ApiError(409, 'A replacement must use the same customer and be dated on or after the original bill was voided.');
+      }
+    }
     const [invoice] = await tx.$queryRaw`INSERT INTO billing.invoice
       (customer_id, customer_name, customer_phone, bill_date, due_date, kind, lines, notes, total,
-       initial_payment, received, idem_key, fingerprint, created_by)
+       initial_payment, received, idem_key, fingerprint, created_by, replaces)
       VALUES (${customer.id}::uuid, ${customer.name}, ${customer.phone}, ${value.billDate}::date, ${value.dueDate}::date,
         ${value.kind}, ${JSON.stringify(value.lines)}::jsonb, ${value.notes}, ${value.total},
-        ${value.initialPayment}, ${value.initialPayment}, ${key}::uuid, ${fingerprint}, ${actor})
+        ${value.initialPayment}, ${value.initialPayment}, ${key}::uuid, ${fingerprint}, ${actor}, ${replaces}::uuid)
       RETURNING ${invoiceFields}`;
     if (value.initialPayment) {
       await tx.$executeRaw`INSERT INTO billing.payment (invoice_id, amount, paid_on, method, created_by)
         VALUES (${invoice.id}::uuid, ${value.initialPayment}, ${value.billDate}::date, ${value.method}, ${actor})`;
     }
-    await audit(tx, actor, 'invoice.finalized', invoice.id);
+    await audit(tx, actor, replaces ? 'invoice.reissued' : 'invoice.finalized', invoice.id);
     if (draft) await tx.$executeRaw`DELETE FROM billing.draft WHERE id = ${key}::uuid AND owner_id = ${actor}`;
     return invoice;
   });
@@ -183,7 +199,7 @@ async function applyPayment(input, actor) {
       VALUES (${key}::uuid, ${fingerprint}, ${actor}) RETURNING id`;
     const ids = Prisma.join(allocations.map(({ id }) => Prisma.sql`${id}::uuid`));
     const invoices = await tx.$queryRaw`SELECT id, bill_date::text AS "billDate", total - received AS balance
-      FROM billing.invoice WHERE customer_id = ${customerId}::uuid AND id IN (${ids}) ORDER BY id FOR UPDATE`;
+      FROM billing.invoice WHERE customer_id = ${customerId}::uuid AND voided_on IS NULL AND id IN (${ids}) ORDER BY id FOR UPDATE`;
     const byId = new Map(invoices.map((invoice) => [invoice.id, invoice]));
     for (const { id, amount } of allocations) {
       const invoice = byId.get(id);
@@ -203,8 +219,14 @@ async function getInvoice(id) {
   const invoiceId = uuid(id, 'Invoice');
   const [record] = await prisma.$queryRaw`SELECT ${invoiceFields} FROM billing.invoice WHERE id = ${invoiceId}::uuid`;
   if (!record) throw new ApiError(404, 'Invoice not found.');
-  record.payments = await prisma.$queryRaw`SELECT id, amount, paid_on::text AS "paidOn", method, notes, batch_id IS NULL AS initial
-    FROM billing.payment WHERE invoice_id = ${invoiceId}::uuid ORDER BY paid_on, created_at, id`;
+  record.payments = await prisma.$queryRaw`SELECT p.id, p.amount, p.paid_on::text AS "paidOn", p.method, p.notes, p.batch_id IS NULL AS initial,
+    r.reversed_on::text AS "reversedOn", r.reason AS "reversalReason"
+    FROM billing.payment p LEFT JOIN billing.payment_reversal r ON r.payment_id = p.id
+    WHERE p.invoice_id = ${invoiceId}::uuid ORDER BY p.paid_on, p.created_at, p.id`;
+  const [details] = await prisma.$queryRaw`SELECT v.reason AS "voidReason", replaced.id AS "replacementId"
+    FROM billing.invoice i LEFT JOIN billing.invoice_void v ON v.invoice_id = i.id
+    LEFT JOIN billing.invoice replaced ON replaced.replaces = i.id WHERE i.id = ${invoiceId}::uuid`;
+  Object.assign(record, details);
   return record;
 }
 
@@ -213,13 +235,13 @@ async function customers(search = '', page = '1', outstanding) {
   const offset = pageOffset(page);
   const current = today();
   return prisma.$queryRaw`SELECT c.id, c.name, c.phone,
-    count(i.id)::int AS invoices, count(i.id) FILTER (WHERE i.received = i.total)::int AS paid,
-    count(i.id) FILTER (WHERE i.received < i.total)::int AS pending,
-    coalesce(sum(i.total - i.received), 0)::float8 AS balance,
-    coalesce(sum(i.total - i.received) FILTER (WHERE i.due_date < ${current}::date), 0)::float8 AS overdue
+    count(i.id)::int AS invoices, count(i.id) FILTER (WHERE i.received = i.total AND i.voided_on IS NULL)::int AS paid,
+    count(i.id) FILTER (WHERE i.received < i.total AND i.voided_on IS NULL)::int AS pending,
+    coalesce(sum(i.total - i.received) FILTER (WHERE i.voided_on IS NULL), 0)::float8 AS balance,
+    coalesce(sum(i.total - i.received) FILTER (WHERE i.voided_on IS NULL AND i.due_date < ${current}::date), 0)::float8 AS overdue
     FROM billing.customer c LEFT JOIN billing.invoice i ON i.customer_id = c.id
     WHERE c.name ILIKE ${pattern} OR c.phone ILIKE ${pattern}
-    GROUP BY c.id HAVING ${outstanding !== 'true'} OR SUM(i.total - i.received) > 0
+    GROUP BY c.id HAVING ${outstanding !== 'true'} OR SUM(i.total - i.received) FILTER (WHERE i.voided_on IS NULL) > 0
     ORDER BY c.name, c.id LIMIT 50 OFFSET ${offset}`;
 }
 
@@ -233,9 +255,10 @@ async function history({ search = '', customerId, page = '1', status, from, to, 
   const where = [Prisma.sql`(customer_name ILIKE ${pattern} OR customer_phone ILIKE ${pattern}
     OR ('MP-' || lpad(number::text, greatest(6,length(number::text)), '0')) ILIKE ${pattern})`];
   if (customerId) where.push(Prisma.sql`customer_id = ${uuid(customerId, 'Customer')}::uuid`);
-  if (status === 'paid') where.push(Prisma.sql`received = total`);
-  if (status === 'pending') where.push(Prisma.sql`received < total`);
-  if (status === 'partial') where.push(Prisma.sql`received > 0 AND received < total`);
+  if (status === 'paid') where.push(Prisma.sql`received = total AND voided_on IS NULL`);
+  if (status === 'pending') where.push(Prisma.sql`received < total AND voided_on IS NULL`);
+  if (status === 'partial') where.push(Prisma.sql`received > 0 AND received < total AND voided_on IS NULL`);
+  if (status === 'void') where.push(Prisma.sql`voided_on IS NOT NULL`);
   if (status === 'cash' || status === 'credit') where.push(Prisma.sql`kind = ${status}`);
   if (from && to && from > to) throw invalid('Start date must be on or before the end date.');
   if (from) where.push(Prisma.sql`bill_date >= ${date(from, 'Start date')}::date`);
@@ -254,21 +277,21 @@ async function statement(customerId, from, to) {
   return prisma.$transaction(async (tx) => {
     const [customer] = await tx.$queryRaw`SELECT id, name, phone FROM billing.customer WHERE id = ${id}::uuid`;
     if (!customer) throw new ApiError(404, 'Customer not found.');
-    const [summary] = await tx.$queryRaw`WITH invoices AS (
-      SELECT sum(total) FILTER (WHERE bill_date < ${from}::date) AS prior,
-        sum(total) FILTER (WHERE bill_date BETWEEN ${from}::date AND ${to}::date) AS billed
-      FROM billing.invoice WHERE customer_id = ${id}::uuid
+    const [summary] = await tx.$queryRaw`WITH billed_events AS (${billedMovements}), invoices AS (
+      SELECT sum(total) FILTER (WHERE effective < ${from}::date) AS prior,
+        sum(total) FILTER (WHERE effective BETWEEN ${from}::date AND ${to}::date) AS billed
+      FROM billed_events WHERE customer_id = ${id}::uuid
     ), collections AS (
       SELECT sum(p.amount) FILTER (WHERE p.paid_on < ${from}::date) AS prior,
         sum(p.amount) FILTER (WHERE p.paid_on BETWEEN ${from}::date AND ${to}::date) AS received
-      FROM billing.payment p JOIN billing.invoice i ON i.id = p.invoice_id WHERE i.customer_id = ${id}::uuid
+      FROM billing.cash_movement p JOIN billing.invoice i ON i.id = p.invoice_id WHERE i.customer_id = ${id}::uuid
     ) SELECT (coalesce(invoices.prior,0) - coalesce(collections.prior,0))::float8 AS opening,
       coalesce(billed,0)::float8 AS billed, coalesce(received,0)::float8 AS received FROM invoices, collections`;
     const pending = await tx.$queryRaw`SELECT 'MP-' || lpad(i.number::text, greatest(6,length(i.number::text)), '0') AS number,
       i.bill_date::text AS "billDate", i.due_date::text AS "dueDate", i.total,
       (i.total - coalesce(sum(p.amount),0))::int AS balance
-      FROM billing.invoice i LEFT JOIN billing.payment p ON p.invoice_id = i.id AND p.paid_on <= ${to}::date
-      WHERE i.customer_id = ${id}::uuid AND i.bill_date <= ${to}::date
+      FROM billing.invoice i LEFT JOIN billing.cash_movement p ON p.invoice_id = i.id AND p.paid_on <= ${to}::date
+      WHERE i.customer_id = ${id}::uuid AND i.bill_date <= ${to}::date AND (i.voided_on IS NULL OR i.voided_on > ${to}::date)
       GROUP BY i.id HAVING i.total > coalesce(sum(p.amount),0)
       ORDER BY i.bill_date, i.number LIMIT 501`;
     if (pending.length > 500) throw new ApiError(422, 'This statement has more than 500 open invoices.');
@@ -280,24 +303,24 @@ async function report(from = today(), to = from) {
   date(from, 'Start date');
   date(to, 'End date');
   if (from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) throw invalid('Select a date range of up to 367 days.');
-  const [result] = await prisma.$queryRaw`WITH sales AS (
+  const [result] = await prisma.$queryRaw`WITH billed_events AS (${billedMovements}), sales AS (
     SELECT coalesce(sum(total), 0)::float8 AS "sales",
       coalesce(sum(total) FILTER (WHERE kind = 'cash'), 0)::float8 AS "cashSales",
       coalesce(sum(total) FILTER (WHERE kind = 'credit'), 0)::float8 AS "creditSales",
-      coalesce(sum(total - initial_payment), 0)::float8 AS "creditCreated"
-    FROM billing.invoice WHERE bill_date BETWEEN ${from}::date AND ${to}::date
+      coalesce(sum(credit), 0)::float8 AS "creditCreated"
+    FROM billed_events WHERE effective BETWEEN ${from}::date AND ${to}::date
   ), collections AS (
     SELECT coalesce(sum(amount), 0)::float8 AS "collections",
       coalesce(sum(amount) FILTER (WHERE batch_id IS NULL), 0)::float8 AS "immediateCollections",
       coalesce(sum(amount) FILTER (WHERE batch_id IS NOT NULL), 0)::float8 AS "creditCollections"
-    FROM billing.payment WHERE paid_on BETWEEN ${from}::date AND ${to}::date
+    FROM billing.cash_movement WHERE paid_on BETWEEN ${from}::date AND ${to}::date
   ), expenses AS (
     SELECT coalesce(sum(amount), 0)::float8 AS "expenses" FROM billing.expense
     WHERE spent_on BETWEEN ${from}::date AND ${to}::date
   ), balances AS (
-    SELECT (coalesce((SELECT sum(total) FROM billing.invoice WHERE bill_date <= ${to}::date), 0)
-      - coalesce((SELECT sum(amount) FROM billing.payment WHERE paid_on <= ${to}::date), 0))::float8 AS "outstanding",
-      coalesce((SELECT sum(total - received) FROM billing.invoice WHERE due_date < ${today()}::date), 0)::float8 AS "overdueToday"
+    SELECT (coalesce((SELECT sum(total) FROM billed_events WHERE effective <= ${to}::date), 0)
+      - coalesce((SELECT sum(amount) FROM billing.cash_movement WHERE paid_on <= ${to}::date), 0))::float8 AS "outstanding",
+      coalesce((SELECT sum(total - received) FROM billing.invoice WHERE voided_on IS NULL AND due_date < ${today()}::date), 0)::float8 AS "overdueToday"
   ) SELECT *, collections."collections" - expenses."expenses" AS "netMovement" FROM sales, collections, expenses, balances`;
   return { from, to, ...result };
 }

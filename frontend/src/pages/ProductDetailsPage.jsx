@@ -9,6 +9,7 @@ import ProductReviewPanel from "../components/ProductReviewPanel";
 import { hexToColorName } from "../utils/colorUtils";
 import SeoHead from "../seo/SeoHead.jsx";
 import Dialog from "../components/Dialog";
+import api from "../api/axios";
 
 const PriceINR = ({ amount }) => <span className="font-semibold">₹{Number(amount || 0).toLocaleString("en-IN")}</span>;
 const recentKey = 'petals-recent-designs';
@@ -30,6 +31,8 @@ const defaultCustomization = {
   quantity: 1,
   referenceName: "",
   referencePreview: "",
+  referenceFile: null,
+  referenceImageId: '',
   notes: "",
 };
 
@@ -98,6 +101,14 @@ const ProductDetailsPage = () => {
     if (!product) return;
     setAdding(true);
     try {
+      let referenceImageId = custom.referenceImageId;
+      if (custom.referenceFile && !referenceImageId) {
+        const form = new FormData();
+        form.append('image', custom.referenceFile);
+        const { data } = await api.post('/orders/reference', form);
+        referenceImageId = data.id;
+        setCustom((current) => current.referenceFile === custom.referenceFile ? { ...current, referenceImageId } : current);
+      }
       await addItem({
         productId: product._id,
         quantity: custom.quantity,
@@ -107,8 +118,7 @@ const ProductDetailsPage = () => {
           stones: custom.stones,
           beads: custom.beads,
           notes: custom.notes,
-          referenceImageName: custom.referenceName || "",
-          hasReferencePhoto: Boolean(custom.referencePreview)
+          ...(referenceImageId ? { referenceImageId, hasReferencePhoto: true } : {}),
         }
       });
       toast.success("Added to cart");
@@ -119,16 +129,19 @@ const ProductDetailsPage = () => {
 
   const handleReference = async (file) => {
     if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10 * 1024 * 1024) {
-      toast.error('Choose a JPEG, PNG or WebP image smaller than 10 MB.'); return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      toast.error('Choose a JPEG, PNG or WebP image no larger than 5 MB.'); return;
     }
     try {
       const bitmap = await createImageBitmap(file);
       const pixels = bitmap.width * bitmap.height; bitmap.close();
-      if (pixels > 40000000) throw new Error('Image too large');
+      if (pixels > 20000000) throw new Error('Image too large');
     } catch { toast.error('This image could not be read, or is too large.'); return; }
     const reader = new FileReader();
-    reader.onload = (event) => setCustom((current) => ({ ...current, referenceName: file.name, referencePreview: event.target?.result || "" }));
+    reader.onload = (event) => setCustom((current) => ({
+      ...current, referenceName: file.name, referencePreview: event.target?.result || "",
+      referenceFile: file, referenceImageId: '',
+    }));
     reader.readAsDataURL(file);
   };
 

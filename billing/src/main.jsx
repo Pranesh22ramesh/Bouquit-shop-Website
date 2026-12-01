@@ -92,8 +92,8 @@ function Brand() {
   return <div className="brand"><strong>Midhunya’s Petals</strong><span>Billing · Karur</span></div>;
 }
 
-function NewBillScreen({ onCreated, online }) {
-  const [selected, setSelected] = useState(null);
+function NewBillScreen({ onCreated, online, replacement }) {
+  const [selected, setSelected] = useState(replacement);
   const [revision, setRevision] = useState(0);
   const [reset, setReset] = useState(0);
   const state = useLoad('/drafts', revision);
@@ -101,6 +101,7 @@ function NewBillScreen({ onCreated, online }) {
   const reload = () => setRevision((value) => value + 1);
   const open = (draft) => { setSelected(draft); setReset((value) => value + 1); };
   return <>
+    {selected?.body.replaces && <p className="notice">Replacement invoice for the voided bill. Review the items and payment before finalizing.</p>}
     <details className="card">
       <summary>Saved drafts</summary>
       <Data state={state}>{(saved) => saved.length ? <ul className="listing">{saved.map((draft) => (
@@ -146,7 +147,7 @@ function NewBill({ onCreated, savedDraft, online, onSaved }) {
 
   function formFields() {
     const { confirmDuplicate, ...fields } = Object.fromEntries(new FormData(form.current));
-    return { ...fields, customerId, confirmDuplicate: confirmDuplicate === 'on', kind,
+    return { ...fields, customerId, confirmDuplicate: confirmDuplicate === 'on', kind, replaces: initial.replaces || undefined,
       lines: lines.map(({ key, ...line }) => line) };
   }
 
@@ -270,7 +271,7 @@ function History({ onSelect }) {
     }}>
       <Field label="Search invoices" name="search" placeholder="Name, phone or invoice no." maxLength={100} />
       <Field label="Status"><select name="status"><option value="">All</option>
-        {['cash', 'credit', 'paid', 'pending', 'partial'].map((key) => <option key={key} value={key}>{key}</option>)}
+        {['cash', 'credit', 'paid', 'pending', 'partial', 'void'].map((key) => <option key={key} value={key}>{key}</option>)}
       </select></Field>
       <Field label="From" name="from" type="date" /><Field label="To" name="to" type="date" />
       <button>Apply filters</button>
@@ -297,8 +298,31 @@ function History({ onSelect }) {
   </section>;
 }
 
-function Invoice({ id, back }) {
-  const state = useLoad('/invoices/' + id);
+function CorrectionForm({ endpoint, title, onSaved }) {
+  const action = useSubmit();
+  const [requestId] = useState(() => crypto.randomUUID());
+  return <details className="correction">
+    <summary>{title}</summary>
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      const fields = Object.fromEntries(new FormData(event.currentTarget));
+      action.run(async () => {
+        await api(endpoint, { method: 'POST', body: { ...fields, requestId } });
+        onSaved();
+      });
+    }}>
+      <Field label="Reason"><textarea name="reason" required minLength={3} maxLength={500} /></Field>
+      <Field label="Authenticator or recovery code" name="code" autoComplete="one-time-code" maxLength={32} required />
+      <Status {...action} />
+      <button type="submit" disabled={action.busy}>{title}</button>
+    </form>
+  </details>;
+}
+
+function Invoice({ id, back, onSelect, onReplace }) {
+  const [revision, setRevision] = useState(0);
+  const state = useLoad('/invoices/' + id, revision);
+  const reload = () => setRevision((value) => value + 1);
   const action = useSubmit();
   return <section className="card">
     <button onClick={back}>Back to bills</button>
@@ -306,6 +330,9 @@ function Invoice({ id, back }) {
       <h2>{invoice.number} · {invoice.status}</h2>
       <p>{invoice.customerName} · {invoice.customerPhone}</p>
       <p>{invoice.billDate}{invoice.dueDate && ' · Due ' + invoice.dueDate}</p>
+      {invoice.voidReason && <p className="notice">Voided on {invoice.voidedOn}. Reason: {invoice.voidReason}</p>}
+      {invoice.replaces && <button onClick={() => onSelect(invoice.replaces)}>View original bill</button>}
+      {invoice.replacementId && <button onClick={() => onSelect(invoice.replacementId)}>View replacement bill</button>}
       <div className="table-wrap"><table><thead><tr><th>Particulars</th><th>Quantity</th><th>Rate</th><th>Amount</th></tr></thead>
         <tbody>{invoice.lines.map((line, index) => <tr key={index}>
           <td>{line.name}{line.description && <p className="muted">{line.description}</p>}</td>
@@ -314,11 +341,18 @@ function Invoice({ id, back }) {
       <div className="total"><span>Total {display(invoice.total)} · Received {display(invoice.received)}</span><strong>{display(invoice.balance)} due</strong></div>
       {invoice.notes && <p>{invoice.notes}</p>}
       <h3>Payment history</h3>
-      {invoice.payments.length ? <ul>{invoice.payments.map((payment) => <li key={payment.id}>{payment.paidOn} · {payment.method} · {display(payment.amount)} {payment.notes}</li>)}</ul> : <p>No payments recorded.</p>}
+      {invoice.payments.length ? <ul>{invoice.payments.map((payment) => <li key={payment.id}>
+        {payment.paidOn} · {payment.method} · {display(payment.amount)} {payment.notes}
+        {payment.reversedOn ? <p>Reversed on {payment.reversedOn}. Reason: {payment.reversalReason}</p>
+          : <CorrectionForm endpoint={'/payments/' + payment.id + '/reverse'} title="Record reversal" onSaved={reload} />}
+      </li>)}</ul> : <p>No payments recorded.</p>}
+      {!invoice.voidedOn && invoice.received === 0 &&
+        <CorrectionForm endpoint={'/invoices/' + id + '/void'} title="Void invoice" onSaved={reload} />}
       <div className="actions">
         <button className="primary" disabled={action.busy} onClick={() => action.run(() => download('/invoices/' + id + '/pdf', invoice.number + '.pdf'))}>Download PDF</button>
-        {invoice.received !== invoice.initialPayment && <button disabled={action.busy}
+        {(invoice.voidedOn || invoice.received !== invoice.initialPayment) && <button disabled={action.busy}
           onClick={() => action.run(() => download('/invoices/' + id + '/pdf?copy=original', invoice.number + '-original.pdf'))}>Original PDF</button>}
+        {invoice.voidedOn && !invoice.replacementId && <button onClick={() => onReplace(invoice)}>Create replacement</button>}
       </div>
       <Status {...action} />
     </>}</Data>
@@ -602,6 +636,7 @@ function Workspace({ session, signOut }) {
   const [view, setView] = useState('Dashboard');
   const [invoice, setInvoice] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [replacement, setReplacement] = useState(null);
   const [online, setOnline] = useState(navigator.onLine);
   const action = useSubmit();
   useEffect(() => {
@@ -614,21 +649,31 @@ function Workspace({ session, signOut }) {
     };
   }, []);
   const onSelect = (id) => setInvoice(id);
+  function replace(source) {
+    setReplacement({ id: crypto.randomUUID(), version: 0, body: {
+      kind: source.kind, customerId: source.customerId, replaces: source.id,
+      lines: source.lines.map((line) => ({ name: line.name, description: line.description,
+        quantity: String(line.quantity), rate: (line.rate / 100).toFixed(2) })),
+    } });
+    setInvoice(null);
+    setView('New Bill');
+  }
 
   return <div className="workspace">
     <a className="skip" href="#work">Skip to content</a>
     <header><Brand /><div>{session.name}<button onClick={() => action.run(signOut)} disabled={action.busy}>Sign out</button></div></header>
     <aside><nav aria-label="Billing">{views.map((name) => <button key={name} aria-current={view === name && !invoice ? 'page' : undefined}
-      onClick={() => { setView(name); setInvoice(null); }}>{name}</button>)}</nav></aside>
+      onClick={() => { setView(name); setInvoice(null); setReplacement(null); }}>{name}</button>)}</nav></aside>
     <main id="work" tabIndex="-1">
       {!online && <p className="notice" role="status">Offline. Reconnect to save a bill or record a payment. Keep this tab open to retain the current form.</p>}
       <Status {...action} />
       <div className="page-head"><h1>{invoice ? 'Invoice' : view}</h1>
         {!invoice && view === 'Dashboard' && <button className="primary" onClick={() => setView('New Bill')}>New bill</button>}
       </div>
-      {invoice ? <Invoice id={invoice} back={() => setInvoice(null)} /> : <>
+      {invoice ? <Invoice key={invoice} id={invoice} back={() => setInvoice(null)} onSelect={onSelect} onReplace={replace} /> : <>
         {view === 'Dashboard' && <Report dashboard onSelect={onSelect} revision={revision} />}
-        {view === 'New Bill' && <NewBillScreen online={online} onCreated={(bill) => { setInvoice(bill.id); setView('Bill History'); setRevision(revision + 1); }} />}
+        {view === 'New Bill' && <NewBillScreen replacement={replacement} online={online}
+          onCreated={(bill) => { setReplacement(null); setInvoice(bill.id); setView('Bill History'); setRevision(revision + 1); }} />}
         {view === 'Customers' && <Customers key="all" onSelect={onSelect} />}
         {view === 'Credit & Balance' && <Customers key="credit" credit onSelect={onSelect} />}
         {view === 'Bill History' && <History onSelect={onSelect} />}

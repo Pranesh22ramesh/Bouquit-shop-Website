@@ -1,3 +1,4 @@
+import OrderReferences from '../components/OrderReferences';
 import { useConfirmation } from "../context/ConfirmationContext";
 import React, { useEffect, useState } from "react";
 import { useAuth } from "../context/AuthContext";
@@ -2176,6 +2177,7 @@ const AdminDashboardPage = () => {
                             </div>
                             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{new Date(order.createdAt).toLocaleString()}</p>
                             <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{order.orderItems?.length || 0} items • {String(order.status || "").replaceAll("_", " ")}</p>
+                            <OrderReferences order={order} />
                           </div>
                         ))
                       )}

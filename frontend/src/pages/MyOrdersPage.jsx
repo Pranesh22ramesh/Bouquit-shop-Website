@@ -1,3 +1,4 @@
+import OrderReferences from '../components/OrderReferences';
 import { useTheme } from "../hooks/useTheme";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -187,6 +188,7 @@ const MyOrdersPage = () => {
                         <span className="px-2 py-0.5 rounded text-xs font-semibold bg-[#F5EAE9] text-[#254F3C] dark:bg-[#24382F] dark:text-[#F8F7F2]">{order.status}</span>
                         <span className="text-xs opacity-70">{order.orderItems?.length} items</span>
                       </div>
+                      <OrderReferences order={order} />
                     </div>
                   ))}
                 </div>

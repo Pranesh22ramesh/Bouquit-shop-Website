@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "git": { "deploymentEnabled": false },
   "rewrites": [
-    { "source": "/api/billing/:path*", "destination": "https://bouquit-shop-backend.onrender.com/api/billing/:path*" }
+    { "source": "/api/billing/:path*", "destination": "https://bouquit-shop-website.onrender.com/api/billing/:path*" }
   ],
   "headers": [{
     "source": "/(.*)",

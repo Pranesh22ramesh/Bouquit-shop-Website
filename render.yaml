@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: bouquit-shop-backend
+    name: bouquit-shop-website
     env: node
     plan: free
     region: singapore
@@ -42,5 +42,7 @@ services:
       - key: OWNER_TOTP_SECRET
         sync: false
       - key: BILLING_ORIGIN
+        sync: false
+      - key: CUSTOMER_EMAIL_VERIFICATION
         sync: false
 

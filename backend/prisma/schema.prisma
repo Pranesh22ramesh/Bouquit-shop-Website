@@ -12,6 +12,8 @@ model User {
   id                  String               @id @default(uuid())
   fullName            String
   email               String               @unique
+  emailVerifiedAt     DateTime?            @db.Timestamptz(6)
+  emailVerificationRequired Boolean        @default(false)
   phoneNumber         String?
   passwordHash        String
   authVersion         Int                  @default(0)
@@ -25,9 +27,18 @@ model User {
   likes               Like[]
   orders              Order[]
   passwordResetTokens PasswordResetToken[]
+  emailVerification   EmailVerificationToken?
   refreshTokens       RefreshToken[]
   reviews             Review[]
   wishlistItems       WishlistItem[]
+}
+
+model EmailVerificationToken {
+  tokenHash String @id
+  userId String @unique
+  email String
+  expiresAt DateTime @db.Timestamptz(6)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model RefreshToken {

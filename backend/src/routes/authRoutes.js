@@ -1,4 +1,5 @@
 const express = require('express');
+const { body } = require('express-validator');
 const { validateRequest } = require('../middleware/validateRequest');
 const { strictRequest } = require('../middleware/strictRequest');
 const { protect } = require('../middleware/authMiddleware');
@@ -51,6 +52,10 @@ router.post('/refresh', authIpLimiter, strictRequest(), authController.cookieVal
   authAccountLimiter('refresh', refreshIdentity), authController.refresh);
 router.post('/logout', authIpLimiter, strictRequest(), authController.cookieValidators, validateRequest, authController.logout);
 router.get('/me', strictRequest(), protect, authenticatedLimiter, authController.me);
+router.post('/verify-email', authIpLimiter, strictRequest({ body: ['token'] }),
+  body('token').isString().bail().matches(/^[A-Za-z0-9_-]{43}$/), validateRequest, authController.verifyEmail);
+router.post('/email-verification', authIpLimiter, strictRequest(), protect,
+  authAccountLimiter('email-verification', (req) => req.user.id), authController.resendVerification);
 
 router.post(
   '/forgotpassword',

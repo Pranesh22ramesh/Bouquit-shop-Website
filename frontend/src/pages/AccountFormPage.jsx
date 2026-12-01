@@ -23,7 +23,8 @@ export default function AccountFormPage({ mode = 'login' }) {
         const user = await (signup ? auth.signup : admin ? auth.adminLogin : auth.login)(values);
         const requested = (typeof location.state?.from === 'string' ? location.state.from : location.state?.from?.pathname) || new URLSearchParams(location.search).get('redirect') || '/my-orders';
         const destination = /^\/(?!\/)/.test(requested) && !requested.includes('\\') ? requested : '/my-orders';
-        navigate(user?.role?.toLowerCase() === 'admin' ? '/admin' : destination, { replace: true });
+        const target = user?.role?.toLowerCase() === 'admin' ? '/admin' : destination;
+        navigate(user?.emailVerificationRequired && !user.emailVerified ? '/verify-email' : target, { replace: true });
       }
     } catch (failure) { const status = failure.response?.status; setError(status === 429 ? 'Too many attempts. Please wait a moment before trying again.' : status === 401 && !admin ? 'Email or password is incorrect.' : failure.response?.data?.message || 'We could not complete this request. Please try again.'); }
     finally { setBusy(false); }

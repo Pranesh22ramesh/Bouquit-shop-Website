@@ -1,5 +1,5 @@
 const express = require('express');
-const { protect, optionalAuth } = require('../middleware/authMiddleware');
+const { protect, optionalAuth, verifiedCustomer } = require('../middleware/authMiddleware');
 const { validateRequest } = require('../middleware/validateRequest');
 const { strictRequest } = require('../middleware/strictRequest');
 const { upload } = require('../middleware/uploadMiddleware');
@@ -13,6 +13,7 @@ router.get('/', publicLimiter, strictRequest({ query: ['userId', 'productId'] })
 router.post(
   '/',
   protect,
+  verifiedCustomer,
   authenticatedLimiter,
   uploadLimiter,
   upload.single('image'),

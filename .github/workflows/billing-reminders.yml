@@ -21,4 +21,4 @@ jobs:
           test -n "$BILLING_WHATSAPP_JOB_TOKEN"
           curl --fail --silent --show-error --max-time 180 \
             --request POST --header "Authorization: Bearer $BILLING_WHATSAPP_JOB_TOKEN" \
-            https://bouquit-shop-backend.onrender.com/api/billing-integration/jobs
+            https://bouquit-shop-website.onrender.com/api/billing-integration/jobs

@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { env } = require('../config/env');
+const authWindow = require('../services/authWindow');
 
 const ipKey = (req) => ipKeyGenerator(req.ip || req.socket?.remoteAddress || 'unknown', env.rateLimit.ipv6Subnet);
 const fixedLimiter = (windowMs, limit, message, options = {}) => rateLimit({
@@ -79,9 +80,13 @@ const respondOrNext = (decision, res, next) => {
 };
 
 // Run before validation so malformed requests consume the IP budget as well.
-const authIpLimiter = (req, res, next) => respondOrNext(
-  ips.admit(ipKey(req), env.rateLimit.authIpAttemptMax), res, next
-);
+const authIpLimiter = (req, res, next) => {
+  const key = ipKey(req);
+  const local = ips.admit(key, env.rateLimit.authIpAttemptMax);
+  if (!local.allowed) return respondOrNext(local, res, next);
+  authWindow.admit('ip', key, Math.max(50, env.rateLimit.authIpAttemptMax)).then(
+    (decision) => respondOrNext(decision, res, next), next);
+};
 
 // Run after validation/canonicalization. Scope is explicit, independent of URL case,
 // aliases or trailing slashes; login and admin/login deliberately share a scope.
@@ -91,7 +96,9 @@ const authAccountLimiter = (scope, identity, threshold = env.rateLimit.authAccou
   if (!value) return next();
   const key = crypto.createHmac('sha256', env.jwtAccessSecret)
     .update(`${scope}:${value}`).digest('hex');
-  return respondOrNext(accounts.admit(key, threshold), res, next);
+  const local = accounts.admit(key, threshold);
+  if (!local.allowed) return respondOrNext(local, res, next);
+  authWindow.admit(scope, key, Math.max(10, threshold)).then((decision) => respondOrNext(decision, res, next), next);
 };
 
 module.exports = { globalLimiter, publicLimiter, authenticatedLimiter, uploadLimiter,

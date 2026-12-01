@@ -1,6 +1,7 @@
 const { body, param, cookie } = require('express-validator');
 const { asyncHandler } = require('../utils/asyncHandler');
 const authService = require('../services/authService');
+const verification = require('../services/emailVerificationService');
 const { refreshCookieOptions } = require('../utils/cookies');
 const { env } = require('../config/env');
 const { assertResetDelivery, sendResetEmail } = require('../services/resetEmailService');
@@ -81,17 +82,30 @@ const resetValidators = [
     .withMessage('Passwords do not match'),
 ];
 
-const sendSession = (res, session) => {
+const sendSession = (res, session, extras = {}) => {
   res.cookie(env.refreshCookieName, session.refreshToken, refreshCookieOptions);
   res.json({
     token: session.token,
     user: session.user,
+    ...extras,
   });
 };
 
 const signup = asyncHandler(async (req, res) => {
   const session = await authService.signup(req.body);
-  sendSession(res.status(201), session);
+  const delivery = session.user.emailVerificationRequired ? await verification.issue(session.user.id) : {};
+  sendSession(res.status(201), session, delivery);
+});
+
+const resendVerification = asyncHandler(async (req, res) => {
+  const result = await verification.issue(req.user.id);
+  if (result.verificationDelivery === 'failed') return res.status(503).json({ message: 'Verification email could not be sent. Try again later.' });
+  res.json(result);
+});
+
+const verifyEmail = asyncHandler(async (req, res) => {
+  await verification.verify(req.body.token);
+  res.json({ message: 'Email verified.' });
 });
 
 const login = asyncHandler(async (req, res) => {
@@ -162,4 +176,6 @@ module.exports = {
   resetValidators,
   signup,
   signupValidators,
+  resendVerification,
+  verifyEmail,
 };

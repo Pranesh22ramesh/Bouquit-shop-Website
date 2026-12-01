@@ -16,10 +16,12 @@ export default function HomePage() {
         </div>
       </div>
       <figure className="hero-photo">
-        <img src="/gallery/bouquet/hero-800.webp"
-          srcSet="/gallery/bouquet/hero-480.webp 480w, /gallery/bouquet/hero-800.webp 800w"
-          sizes="(max-width: 760px) calc(100vw - 40px), 48vw"
-          alt="A hand wrapped bouquet from the Midhunyas Petals collection" width="800" height="900" fetchPriority="high" />
+        <picture>
+          <source media="(max-width: 760px)" sizes="calc(100vw - 40px)"
+            srcSet="/gallery/bouquet/hero-480.webp 480w, /gallery/bouquet/hero-640.webp 640w" />
+          <img src="/gallery/bouquet/hero-800.webp"
+            alt="A hand wrapped bouquet from the Midhunyas Petals collection" width="800" height="900" fetchPriority="high" />
+        </picture>
       </figure>
     </section>
     <section className="collection-section page-width">

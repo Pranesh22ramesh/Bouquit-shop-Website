@@ -20,6 +20,8 @@ const protect = async (req, res, next) => {
         id: true,
         fullName: true,
         email: true,
+        emailVerifiedAt: true,
+        emailVerificationRequired: true,
         phoneNumber: true,
         role: true,
         isActive: true,
@@ -83,4 +85,11 @@ const optionalAuth = async (req, res, next) => {
   return next();
 };
 
-module.exports = { protect, adminOnly, optionalAuth };
+const verifiedCustomer = (req, res, next) => {
+  if (req.user?.emailVerificationRequired && !req.user.emailVerifiedAt) {
+    return res.status(403).json({ code: 'EMAIL_VERIFICATION_REQUIRED', message: 'Verify your email before continuing.' });
+  }
+  next();
+};
+
+module.exports = { protect, adminOnly, optionalAuth, verifiedCustomer };

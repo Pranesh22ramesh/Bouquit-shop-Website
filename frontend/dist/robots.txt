@@ -10,5 +10,6 @@ Disallow: /login
 Disallow: /signup
 Disallow: /forgot-password
 Disallow: /reset-password
+Disallow: /verify-email
 
 Sitemap: https://karurflowershop.vercel.app/api/seo/sitemap.xml

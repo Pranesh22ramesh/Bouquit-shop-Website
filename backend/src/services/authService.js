@@ -13,6 +13,7 @@ const {
 } = require('../utils/token');
 const { serializeUser } = require('../utils/serializers');
 const userRepository = require('../repositories/userRepository');
+const { required: emailVerificationRequired } = require('./emailVerificationService');
 const { countOwnerAttempt, ownerOnly, verifyOwnerFactor } = require('./ownerAuthService');
 const dummyPasswordHash = bcrypt.hash(require('node:crypto').randomBytes(32).toString('hex'), 12);
 
@@ -88,6 +89,7 @@ const signup = async ({ fullName, email, phoneNumber, password }) => {
     phoneNumber: phoneNumber || null,
     passwordHash,
     role: Role.USER,
+    emailVerificationRequired,
   });
 
   return buildSession(user);

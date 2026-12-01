@@ -8,7 +8,7 @@ const maximumDraftBytes = 140_000;
 const maxVersion = 1_000_000;
 const fieldLimits = {
   customerId: 36, customerName: 100, customerPhone: 30, billDate: 10, dueDate: 10,
-  kind: 6, initialPayment: 12, method: 20, notes: 800,
+  kind: 6, initialPayment: 12, method: 20, notes: 800, replaces: 36,
 };
 const lineLimits = { name: 120, quantity: 4, rate: 12, description: 800 };
 

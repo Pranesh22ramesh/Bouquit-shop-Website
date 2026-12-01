@@ -78,7 +78,7 @@ async function runOutbox(fetcher = fetch) {
   const day = today();
   await prisma.$executeRaw`INSERT INTO billing.message(invoice_id, kind)
     SELECT i.id, 'reminder' FROM billing.invoice i JOIN billing.customer c ON c.id = i.customer_id
-    WHERE i.due_date <= ${day}::date AND i.received < i.total
+    WHERE i.voided_on IS NULL AND i.due_date <= ${day}::date AND i.received < i.total
       AND c.whatsapp_verified_at IS NOT NULL AND c.whatsapp_consent_at IS NOT NULL AND c.whatsapp_opted_out_at IS NULL
     ON CONFLICT DO NOTHING`;
   // A process can stop after Meta accepts a message. Reconcile stale work with
@@ -107,15 +107,16 @@ async function deliver(job, fetcher) {
       FROM billing.customer WHERE id = ${invoice.customerId}::uuid`;
     const eligible = customer.phone === invoice.customerPhone && customer.whatsapp_verified_at &&
       customer.whatsapp_consent_at && !customer.whatsapp_opted_out_at;
-    if (!eligible || (job.kind === 'reminder' && !invoice.balance)) {
+    if (!eligible || invoice.voidedOn || (job.kind === 'reminder' && !invoice.balance) || (job.kind === 'paid' && invoice.balance)) {
       await mark(job, 'skipped', 'ineligible');
       return;
     }
     const mediaId = job.kind === 'reminder' ? null : await uploadPdf(invoice, job.kind === 'invoice', fetcher);
     const [stillEligible] = await prisma.$queryRaw`SELECT 1 FROM billing.invoice i JOIN billing.customer c ON c.id = i.customer_id
-      WHERE i.id = ${invoice.id}::uuid AND c.phone = i.customer_phone AND c.whatsapp_verified_at IS NOT NULL
+      WHERE i.id = ${invoice.id}::uuid AND i.voided_on IS NULL AND c.phone = i.customer_phone AND c.whatsapp_verified_at IS NOT NULL
         AND c.whatsapp_consent_at IS NOT NULL AND c.whatsapp_opted_out_at IS NULL
-        AND (${job.kind} <> 'reminder' OR i.total - i.received = ${invoice.balance})`;
+        AND (${job.kind} <> 'reminder' OR i.total - i.received = ${invoice.balance})
+        AND (${job.kind} <> 'paid' OR i.total = i.received)`;
     if (!stillEligible) { await mark(job, 'skipped', 'eligibility_changed'); return; }
     sending = true;
     const response = await graph('/messages', messageBody(job, invoice, mediaId), fetcher);

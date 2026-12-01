@@ -12,6 +12,7 @@ const { loginValidators } = require('../controllers/authController');
 const { checkCredentials } = require('../services/authService');
 const { countOwnerAttempt, hasOwnerFactor, ownerOnly, verifyOwnerFactor } = require('../services/ownerAuthService');
 const billing = require('../services/billingService');
+const corrections = require('../services/billingCorrections');
 const drafts = require('../services/billingDraftService');
 const { invoicePdf, statementPdf } = require('../services/invoicePdf');
 const whatsapp = require('../services/whatsappService');
@@ -33,6 +34,18 @@ const route = (work) => asyncHandler(async (req, res) => {
 const fields = (...body) => strictRequest({ body });
 const query = (...keys) => strictRequest({ query: keys });
 const id = (...body) => strictRequest({ params: ['id'], body });
+async function checkFreshFactor(user, code, db) {
+  try { await verifyOwnerFactor(user, code, db); }
+  catch (error) {
+    if (error.statusCode === 401) throw new ApiError(422, error.message);
+    throw error;
+  }
+}
+
+const correction = (handler) => route(async ({ params, body, user }) => {
+  await countOwnerAttempt(user.email);
+  return handler(params.id, body, user.id, (tx) => checkFreshFactor(user, body.code, tx));
+});
 function sendPdf(res, document, name) {
   res.type('application/pdf').attachment(name);
   document.on('error', (error) => res.destroy(error));
@@ -98,7 +111,7 @@ router.post('/customers', fields('name', 'phone', 'confirmDuplicate', 'requestId
 router.post('/customers/:id/whatsapp', authIpLimiter, id('decision', 'code'), route(({ params, body, user }) =>
   whatsapp.consent(params.id, body.decision, user.id, async () => {
     await countOwnerAttempt(user.email);
-    await verifyOwnerFactor(user, body.code);
+    await checkFreshFactor(user, body.code);
   })));
 router.get('/customers/:id/statement', strictRequest({ params: ['id'], query: ['from', 'to'] }),
   route(({ params, query }) => billing.statement(params.id, query.from, query.to)));
@@ -130,9 +143,11 @@ router.get('/invoices/export.pdf', query('search', 'customerId', 'status', 'from
     sendPdf(res, invoicePdf(invoices), 'invoices.pdf');
   }));
 router.post('/invoices', fields('requestId', 'customerId', 'customerName', 'customerPhone', 'confirmDuplicate',
-  'billDate', 'dueDate', 'kind', 'lines', 'initialPayment', 'method', 'notes', 'draftVersion'),
+  'billDate', 'dueDate', 'kind', 'lines', 'initialPayment', 'method', 'notes', 'draftVersion', 'replaces'),
 route(({ body, user }) => billing.createInvoice(body, user.id)));
 router.get('/invoices/:id', id(), route(({ params }) => billing.getInvoice(params.id)));
+router.post('/invoices/:id/void', authIpLimiter, id('code', 'reason', 'requestId'), correction(corrections.voidInvoice));
+router.post('/payments/:id/reverse', authIpLimiter, id('code', 'reason', 'requestId'), correction(corrections.reversePayment));
 router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy'] }), asyncHandler(async (req, res) => {
   const invoice = await billing.getInvoice(req.params.id);
   await billing.audit(prisma, req.user.id, 'invoice.downloaded', invoice.id);

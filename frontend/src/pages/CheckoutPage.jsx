@@ -49,6 +49,13 @@ const CheckoutPage = () => {
     }
   }, [isAuthenticated, user, navigate, shipping.address]);
 
+  if (user?.emailVerificationRequired && !user.emailVerified) {
+    return <section className="page-width policy-page">
+      <h1>Verify your email to check out</h1>
+      <Link className="button" to="/verify-email">Verify email</Link>
+    </section>;
+  }
+
   if (items.length === 0 && !showWhatsAppPopup) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8F7F2]">

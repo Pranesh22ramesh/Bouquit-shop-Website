@@ -52,6 +52,16 @@ export const authService = {
     return data;
   },
 
+  async resendVerification() {
+    const { data } = await api.post("/auth/email-verification");
+    return data;
+  },
+
+  async verifyEmail(token) {
+    const { data } = await api.post("/auth/verify-email", { token });
+    return data;
+  },
+
   async resetPassword(token, payload) {
     const { data } = await api.put(`/auth/resetpassword/${token}`, payload);
     return applySession(data);

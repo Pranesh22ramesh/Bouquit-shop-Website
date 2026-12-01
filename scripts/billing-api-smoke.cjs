@@ -182,6 +182,47 @@ test('customer registration preserves distinct records and handles retries', asy
   assert.notEqual(separate.body.id, first.body.id);
 });
 
+test('reversal, void and reissue preserve history and reconcile on the effective date', async () => {
+  const { billingCorrectionCodes } = JSON.parse(await readFile(join(tmpdir(), 'shop-web-security-fixtures.json'), 'utf8'));
+  const call = (path, body) => request('/api/billing' + path, { ...(body ? { method: 'POST', body } : {}), cookie: ownerCookie });
+  const before = (await call('/report')).body;
+  const input = { requestId: randomUUID(), customerId: customer, kind: 'cash', billDate: today, method: 'Cash',
+    lines: [{ name: 'Synthetic corrected bouquet', quantity: 1, rate: '460.00' }] };
+  const sale = await call('/invoices', input);
+  assert.equal(sale.status, 200);
+  const id = sale.body.id;
+  const invoicePath = '/invoices/' + id;
+  const original = (await call(invoicePath)).body;
+  assert.equal(original.received, 46000);
+  const reversal = '/payments/' + original.payments[0].id + '/reverse';
+  const correction = { requestId: randomUUID(), reason: 'Synthetic payment was recorded incorrectly' };
+  assert.equal((await call(reversal, { ...correction, code: 'not-a-code' })).status, 422);
+  assert.equal((await call(reversal, { ...correction, code: billingCorrectionCodes[0] })).status, 200);
+  assert.equal((await call(reversal, { ...correction, code: billingCorrectionCodes[0] })).status, 200);
+  const reversed = (await call(invoicePath)).body;
+  assert.equal(reversed.payments[0].amount, 46000);
+  assert.equal(reversed.payments[0].reversedOn, today);
+  assert.equal(reversed.received, 0);
+  assert.equal((await call(invoicePath + '/void', {
+    requestId: randomUUID(), reason: 'Synthetic correction approved', code: billingCorrectionCodes[1],
+  })).status, 200);
+  const voided = (await call(invoicePath)).body;
+  assert.equal(voided.status, 'Void');
+  assert.equal(voided.balance, 0);
+  assert.equal(voided.total, 46000);
+  assert.equal(voided.initialPayment, 46000);
+  assert.equal(voided.voidReason, 'Synthetic correction approved');
+  const replacement = await call('/invoices', { ...input, requestId: randomUUID(), replaces: id, kind: 'credit',
+    dueDate: today, lines: [{ name: 'Replacement bouquet', quantity: 1, rate: '470.00' }] });
+  assert.equal(replacement.status, 200);
+  assert.equal(replacement.body.replaces, id);
+  assert.equal((await call(invoicePath)).body.replacementId, replacement.body.id);
+  const after = (await call('/report')).body;
+  assert.equal(after.sales - before.sales, 47000);
+  assert.equal(after.collections, before.collections);
+  assert.equal(after.outstanding - before.outstanding, 47000);
+});
+
 test('logout revokes the billing session immediately', async () => {
   assert.equal((await request('/api/billing/session', { method: 'DELETE', cookie: ownerCookie })).status, 200);
   assert.equal((await request('/api/billing/invoices', { cookie: ownerCookie })).status, 401);

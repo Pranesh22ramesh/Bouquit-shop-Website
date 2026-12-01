@@ -13,7 +13,7 @@ router.get('/', adminOnly, strictRequest({ query: ['search', 'role', 'status'] }
 router.get('/activities', strictRequest(), userController.getActivities);
 router.put('/profile', strictRequest({ body: ['fullName', 'name', 'email', 'phoneNumber', 'mobile', 'address', 'password', 'currentPassword'] }), userController.profileValidators, validateRequest, userController.updateProfile);
 router.get('/cart', strictRequest(), userController.getCart);
-router.post('/cart', strictRequest({ body: ['productId', 'quantity', 'customization'], nestedBody: { customization: ['variant', 'primaryColor', 'secondaryColors', 'selectedFlowers', 'stones', 'notes', 'referenceImageName', 'mainColor', 'secondaryColor', 'beads', 'hasReferencePhoto', 'quantity'] } }), userController.cartValidators, validateRequest, userController.addToCart);
+router.post('/cart', strictRequest({ body: ['productId', 'quantity', 'customization'], nestedBody: { customization: ['variant', 'primaryColor', 'secondaryColors', 'selectedFlowers', 'stones', 'notes', 'referenceImageName', 'referenceImageId', 'mainColor', 'secondaryColor', 'beads', 'hasReferencePhoto', 'quantity'] } }), userController.cartValidators, validateRequest, userController.addToCart);
 router.put('/cart', strictRequest({ body: ['itemId', 'quantity'] }), userController.updateCartValidators, validateRequest, userController.updateCart);
 router.delete('/cart/:id', strictRequest({ params: ['id'] }), userController.idParamValidator, validateRequest, userController.removeCart);
 router.post('/likes/:id', strictRequest({ params: ['id'] }), userController.idParamValidator, validateRequest, userController.toggleLike);

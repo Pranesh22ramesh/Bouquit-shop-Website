@@ -78,7 +78,7 @@ const cartValidators = [
     .optional()
     .isObject({ strict: true }).withMessage('Customization must be an object').bail()
     .custom((value) => {
-      const allowed = new Set(['variant', 'primaryColor', 'secondaryColors', 'selectedFlowers', 'stones', 'notes', 'referenceImageName', 'mainColor', 'secondaryColor', 'beads', 'hasReferencePhoto', 'quantity']);
+      const allowed = new Set(['variant', 'primaryColor', 'secondaryColors', 'selectedFlowers', 'stones', 'notes', 'referenceImageName', 'referenceImageId', 'mainColor', 'secondaryColor', 'beads', 'hasReferencePhoto', 'quantity']);
       if (Object.keys(value).some((key) => !allowed.has(key))) throw new Error('Unsupported customization field');
       for (const [key, entry] of Object.entries(value)) {
         if (key === 'quantity') {
@@ -101,6 +101,7 @@ const cartValidators = [
         if (key === 'stones' && Array.isArray(entry) && entry.some((stone) => !['Crystals', 'Pearl Beads', 'Kundan Highlights'].includes(stone))) throw new Error('Invalid stone option');
         if (key === 'selectedFlowers' && Array.isArray(entry) && entry.some((flower) => !/^[\p{L}\p{M} .'-]{1,40}$/u.test(flower))) throw new Error('Invalid flower name');
         if (key === 'referenceImageName' && entry !== null && entry.length > 120) throw new Error('Reference filename is too long');
+        if (key === 'referenceImageId' && !require('../services/orderReferenceService').isReferenceId(entry)) throw new Error('Invalid reference photo ID');
       }
       return true;
     }),

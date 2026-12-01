@@ -2,6 +2,7 @@ const { prisma } = require('../config/prisma');
 const { ApiError } = require('../utils/apiError');
 const { serializeOrder } = require('../utils/serializers');
 const { pushEventToUser } = require('./realtimeRelayService');
+const { claimReferences } = require('./orderReferenceService');
 
 const stonePrices = { Crystals: 250, 'Pearl Beads': 200, 'Kundan Highlights': 300 };
 const flowerPrices = { Orchid: 300, Lotus: 400 };
@@ -83,6 +84,7 @@ const createOrder = async (userId, payload) => {
       if (typeof customization.notes === 'string') safeCustomization.notes = customization.notes.trim().slice(0, 500);
       if (typeof customization.referenceImageName === 'string') safeCustomization.referenceImageName = customization.referenceImageName.slice(0, 120);
       if (customization.hasReferencePhoto || customization.referenceImageName) safeCustomization.hasReferencePhoto = true;
+      if (customization.referenceImageId) safeCustomization.referenceImageId = customization.referenceImageId;
 
       return {
         product: product.id,
@@ -116,6 +118,9 @@ const createOrder = async (userId, payload) => {
         orderItems,
       },
     });
+
+    await claimReferences(transaction, orderItems.flatMap((item) =>
+      item.customization.referenceImageId ? [item.customization.referenceImageId] : []), userId, createdOrder.id);
 
     await transaction.activityLog.create({
       data: {

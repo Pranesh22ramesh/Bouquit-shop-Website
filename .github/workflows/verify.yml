@@ -65,7 +65,9 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d security_test_petals -v ON_ERROR_STOP=1 \
             -c 'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;' \
             -f supabase/private-table-security.sql -f backend/prisma/preserve-customer-orders.sql \
-            -f backend/prisma/billing-upgrade.sql -f backend/prisma/billing-notifications.sql -f backend/prisma/billing-drafts.sql
+            -f backend/prisma/billing-upgrade.sql -f backend/prisma/billing-notifications.sql -f backend/prisma/billing-drafts.sql \
+            -f backend/prisma/billing-corrections.sql -f backend/prisma/customer-email-verification.sql \
+            -f backend/prisma/private-order-references.sql -f backend/prisma/distributed-auth-limits.sql
       - name: Run checkout, billing and notification tests
         run: |
           npm test

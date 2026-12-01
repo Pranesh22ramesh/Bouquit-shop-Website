@@ -24,6 +24,7 @@ html{scroll-padding-top:90px}body{margin:0;background:var(--paper);color:var(--i
 .hero-copy em{display:block}
 .hero-photo{border-radius:48% 48% 3px 3px;aspect-ratio:1.02;outline:1px solid var(--line);outline-offset:7px}
 .hero-photo img{display:block;object-position:center 42%}
+.hero-photo picture{display:block;height:100%}
 .collection-grid .collection-card>div{aspect-ratio:4/4.3}
 .collection-card{border-bottom:1px solid var(--line);padding-bottom:16px}
 .ordering-note h2{grid-row:1/3}

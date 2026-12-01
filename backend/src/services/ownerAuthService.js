@@ -29,13 +29,13 @@ async function countOwnerAttempt(email) {
   if (result?.attempts > 8) throw new ApiError(429, 'Too many sign-in attempts. Try again in five minutes.');
 }
 
-async function verifyOwnerFactor(user, code) {
+async function verifyOwnerFactor(user, code, db = prisma) {
   if (!ownerOnly(user)) throw new ApiError(403, 'Owner access required');
   if (!hasOwnerFactor) throw new ApiError(503, 'Owner authentication has not been configured.');
   if (typeof code !== 'string') throw invalidCode();
   const value = code.trim();
   if (/^[a-f\d]{32}$/i.test(value)) {
-    const affected = await prisma.$executeRaw`UPDATE billing.recovery_code SET used_at = now()
+    const affected = await db.$executeRaw`UPDATE billing.recovery_code SET used_at = now()
       WHERE user_id = ${user.id} AND digest = ${hashToken(value.toLowerCase())} AND used_at IS NULL`;
     if (affected === 1) return;
     throw invalidCode();
@@ -47,7 +47,7 @@ async function verifyOwnerFactor(user, code) {
     timingSafeEqual(Buffer.from(value), Buffer.from(totpAt(key, candidate))));
   if (step === undefined) throw invalidCode();
 
-  const affected = await prisma.$executeRaw`
+  const affected = await db.$executeRaw`
     INSERT INTO billing.owner_factor AS previous (user_id, last_step) VALUES (${user.id}, ${step})
     ON CONFLICT (user_id) DO UPDATE SET last_step = EXCLUDED.last_step
     WHERE previous.last_step < EXCLUDED.last_step`;

@@ -1,5 +1,17 @@
 # Storefront and billing upgrade
 
+## 1 December follow-up
+
+- Confirmed HTTP 200 on the correct Render service health and old catalog routes. The upgraded catalog and the live Vercel health proxy return 404. Fixed the Render hostname in both storefront configurations, the billing proxy, the Render blueprint and the reminder workflow. The existing storefront Vercel project uses the `frontend` root. Created the separate `karurflowershop-billing` project.
+- Confirmed TCP reachability to the Supabase project direct host and both configured pooler ports. Native PostgreSQL TLS connection attempts rejected the saved password. Production backup, restored-data checks, migrations and release are blocked. The Windows browser tool stopped when it could not verify the active dashboard URL. Its session did not provide deployment logs or secret settings.
+- Added an immutable payment reversal and invoice void ledger. Current invoices can be voided after reversing recorded payments, with a fresh owner factor, reason, and idempotency key. A replacement gets a new invoice number and links to the original. Report totals recognize reversals and voids on their effective dates, preserving the original history.
+- Added opt-in customer email verification. Tokens expire after 30 minutes and are hashed and single use. New accounts subject to verification have checkout, review and reference upload gates. Existing accounts retain access. Production mail delivery has not been verified.
+- Added private reference photo uploads to the website checkout. Photos are checked, decoded and re-encoded as WebP. PostgreSQL stores up to 300 KB per photo. Order checkout claims the upload atomically. An authenticated order owner or the shop owner can download it through the order API. Unattached photos expire after seven days and are pruned during later uploads.
+- Added PostgreSQL auth rate limits alongside local backoff. The isolated database admitted exactly two of five concurrent requests for a two-request budget. Production proxy IP handling still needs verification.
+- Rebuilt the fixed invoice artwork using the reference geometry, serif lettering, black shop mark and vector ornaments. Generated and rendered A4 cash, credit, partial and settled samples and a reference-ratio proof. The in-chat reference was visible at 1076 × 1600. It was not available as a file for a pixel overlay. The exact original font, logo source and physical paper size remain unverified.
+
+The latest local run passed 15 backend tests, 10 billing API tests, the PostgreSQL checkout suite, both Edge smoke suites, and the WhatsApp mock suite. The isolated restore recovered 23 invoices and 28 payment movements with zero ledger reconciliation errors. The [OWASP ASVS](https://asvs.owasp.org/) review remains partial. Tests covered owner MFA, session isolation, single-use verification, upload authorization, rate limits, SQL parameterization paths, financial immutability, and restoration. Production roles, secrets, ingress and recovery remain unverified.
+
 ## Progress
 
 - [x] Read the production Git refs, existing launch gates, storefront, backend and database schema.
@@ -54,8 +66,8 @@ The Cloud API and scheduled workflow require owner approval of messaging costs, 
 
 - Production Render and Supabase remain unverified. Both the direct backend health URL and the existing storefront proxy health URL returned HTTP 404. The existing legal and reset-email release checks still require evidence. There has been no production migration or billing deployment.
 - Offline draft saves stay in the open tab until reconnection. They do not survive a browser restart. The server issues invoice numbers and records financial changes only after reconnection.
-- Billing still needs audited invoice corrections and reversals, versioned PDF byte storage, dedicated backup UI, a full reconciliation workflow, and richer sales trends and product reports.
-- Storefront work remains for full Tamil localization, uploaded custom references, customer email verification, verified delivery and pickup settings, and an inventory grounded assistant. The two studio forms prepare WhatsApp quote requests with colour swatches. They do not render a finished bouquet or quote a price.
+- Billing still needs versioned PDF byte storage, dedicated backup UI, a full reconciliation workflow, and richer sales trends and product reports. Reversals are recorded in the ledger. They do not initiate external refunds.
+- Storefront work remains for full Tamil localization, verified delivery and pickup settings, and an inventory grounded assistant. The two studio forms prepare WhatsApp quote requests with colour swatches. They do not render a finished bouquet or quote a price.
 - PDF exports are capped at 50 invoices and 1,200 items per download. Original copies reproduce the finalized invoice snapshot with its initial payment.
 - The invoices do not calculate GST. Confirm whether the shop can issue this invoice format for its transactions before using it in production.
-- Existing customer authentication uses process local perimeter rate limits. MFA and billing security work have not been independently certified against the full OWASP ASVS Level 2.
+- Authentication has local backoff and PostgreSQL budgets. Perimeter traffic limits and event streams still have process local state. MFA and billing security work have not been independently certified against the full OWASP ASVS Level 2.

@@ -1,97 +1,99 @@
 const PDFDocument = require('pdfkit');
 const { join } = require('node:path');
+const { begin, fixedFooter, fixedGrid, fixedHeader, position, reference, table } = require('./invoiceArtwork');
 
 const assets = join(__dirname, '..', 'assets');
-const money = new Intl.NumberFormat('en-IN', {
-  style: 'currency', currency: 'INR', minimumFractionDigits: 2,
-});
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });
 const cash = (paise) => money.format(paise / 100);
 const date = (value) => value?.split('-').reverse().join('/') || '';
-const cols = [34, 276, 348, 447, 561];
+const columnWidth = reference.columns[1] - 90 - 14;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-function invoicePdf(invoices, { original = false } = {}) {
-  const document = new PDFDocument({ autoFirstPage: false, size: 'A4', margin: 0, info: { Title: 'Midhunya’s Petals invoices' } });
-  document.registerFont('Invoice', join(assets, 'NotoSerif-Regular.ttf'));
-  function write(value, x, y, width, options = {}) {
-    document.font(options.font || 'Invoice').fontSize(options.size || 11)
-      .text(value, x, y, { width, align: options.align || 'left', lineGap: 2 });
-  }
-  function line(x1, y1, x2, y2) {
-    document.lineWidth(1).moveTo(x1, y1).lineTo(x2, y2).stroke();
-  }
-  function wrap(value, width) {
-    document.font('Invoice').fontSize(11);
-    const lines = [];
-    let current = '';
-    for (const word of value.trim().split(/\s+/u)) {
-      const joined = current ? current + ' ' + word : word;
-      if (document.widthOfString(joined) <= width) { current = joined; continue; }
-      if (current) lines.push(current);
-      current = '';
-      for (const character of word) {
-        if (current && document.widthOfString(current + character) > width) {
-          lines.push(current);
-          current = '';
-        }
-        current += character;
-      }
-    }
+function bodyFont(text) {
+  return /\p{Script=Tamil}/u.test(text) ? 'InvoiceTamil' : 'Invoice';
+}
+
+function wrap(document, value, width, size) {
+  document.font(bodyFont(value)).fontSize(size);
+  const lines = [];
+  let current = '';
+  for (const word of value.trim().split(/\s+/u)) {
+    const joined = current ? current + ' ' + word : word;
+    if (document.widthOfString(joined) <= width) { current = joined; continue; }
     if (current) lines.push(current);
-    return lines;
+    current = '';
+    for (const { segment } of graphemes.segment(word)) {
+      if (current && document.widthOfString(current + segment) > width) {
+        lines.push(current);
+        current = '';
+      }
+      current += segment;
+    }
   }
+  if (current) lines.push(current);
+  return lines;
+}
+
+function invoicePdf(invoices, { original = false, paper = 'A4' } = {}) {
+  const size = paper === 'reference-ratio' ? [595.28, 595.28 * reference.height / reference.width] : 'A4';
+  const document = new PDFDocument({ autoFirstPage: false, size, margin: 0, info: { Title: 'Midhunya’s Petals invoices' } });
+  document.registerFont('Invoice', join(assets, 'NotoSerif-Regular.ttf'));
+  document.registerFont('InvoiceTamil', join(assets, 'NotoSerifTamil-Regular.ttf'));
+  document.registerFont('InvoiceScript', join(assets, 'KaushanScript-Regular.ttf'));
+  const write = (text, options) => position(document, text, { font: bodyFont(text), ...options });
+
   function start(invoice, page) {
-    document.addPage();
-    document.image(join(assets, 'invoice-logo.png'), 35, 43, { fit: [145, 143] });
-    write('MIDHUNYA’S PETALS', 182, 42, 379, { size: 28, align: 'center', font: 'Times-Bold' });
-    write('KARUR FLOWERS AND BOUQUET SHOP', 182, 78, 379, { size: 14, align: 'center', font: 'Times-Bold' });
-    write('SHOP No. 1, R.P. MUTHU PLAZA,\nNEAR THINNAPPA THEATER,\nKARUR Dt - 639 001.\nCell: 99420 71721, 94871 56701', 182, 100, 379, { size: 13, align: 'center' });
-    write('No. ' + invoice.number + (page > 1 ? '  ·  Page ' + page : ''), 34, 191, 270, { size: 15 });
-    write('Date: ' + date(invoice.billDate), 370, 191, 191, { size: 15, align: 'right' });
-    write('M/S: ' + invoice.customerName + '  ·  ' + invoice.customerPhone, 34, 218, 527, { size: 13 });
-    line(34, 251, 561, 251);
-    ['Particulars', 'Quantity', 'Rate / Price', 'Amount (Rs.)'].forEach((label, index) => {
-      write(label, cols[index] + 5, 258, cols[index + 1] - cols[index] - 10, { size: 13, align: 'center' });
-    });
-    line(34, 280, 561, 280);
-    return 280;
+    begin(document);
+    fixedHeader(document);
+    fixedGrid(document);
+    const number = [invoice.number, page > 1 ? 'Page ' + page : ''].filter(Boolean).join('  ·  ');
+    write(number, { x: 126, y: 362, width: 505, size: 28 });
+    write(date(invoice.billDate), { x: 761, y: 354, width: 251, size: 28, align: 'center' });
+    const customer = [invoice.customerName, invoice.customerPhone].filter(Boolean).join('  ·  ');
+    write(customer, { x: 137, y: 421, width: 871, size: 27 });
+    return table.headerEnd + 25;
   }
-  const tableEnd = (bottom) => {
-    for (const x of cols) line(x, 251, x, bottom);
-    line(34, bottom, 561, bottom);
-  };
+
+  function endPage() {
+    fixedFooter(document);
+    document.restore();
+  }
+
   for (const invoice of [invoices].flat()) {
     let page = 1;
     let y = start(invoice, page);
     for (const item of invoice.lines) {
-      const lines = [item.name, item.description].filter(Boolean).flatMap((value) => wrap(value, 224));
-      lines.forEach((part, index) => {
-        if (y + 22 > 670) {
-          tableEnd(690);
-          write('Continued on next page', 34, 701, 527, { align: 'right' });
+      const title = wrap(document, item.name, columnWidth, 29).map((text) => ({ text, size: 29, baseline: 40 }));
+      const detail = item.description ? wrap(document, item.description, columnWidth, 23)
+        .map((text) => ({ text, size: 23, baseline: 31 })) : [];
+      [...title, ...detail].forEach(({ text, size, baseline }, index) => {
+        if (y + 37 > 1266) {
+          write('Continued on next page', { x: 640, y: 1292, width: 355, size: 25, align: 'right' });
+          endPage();
           y = start(invoice, ++page);
         }
-        write(part, 42, y + 5, 226);
+        write(text, { x: 90, y, width: columnWidth, size });
         if (index === 0) {
-          write(String(item.quantity), 280, y + 5, 64, { align: 'center' });
-          write(cash(item.rate), 352, y + 5, 89, { align: 'right' });
-          write(cash(item.amount), 451, y + 5, 102, { align: 'right' });
+          write(String(item.quantity), { x: 502, y, width: 119, size: 29, align: 'center' });
+          write(cash(item.rate), { x: 632, y, width: 167, size: 29, align: 'right' });
+          write(cash(item.amount), { x: 816, y, width: 183, size: 29, align: 'right' });
         }
-        y += 17;
+        y += baseline;
       });
-      y += 6;
+      y += 10;
     }
-    tableEnd(670);
-    line(34, 700, 561, 700);
-    for (const x of [34, 447, 561]) line(x, 670, x, 700);
-    write('Total (Rs.)', 300, 677, 136, { size: 14, align: 'right' });
-    write(cash(invoice.total), 452, 677, 102, { size: 13, align: 'right' });
+    write(cash(invoice.total), { x: 822, y: 1364, width: 174, size: 30, align: 'right' });
     const received = original ? invoice.initialPayment : invoice.received;
     const balance = invoice.total - received;
-    write((balance ? 'CREDIT' : 'PAID') + '  ·  Received: ' + cash(received) + '  ·  Balance: ' + cash(balance), 34, 709, 527);
-    if (invoice.dueDate && balance) write('Payment due: ' + date(invoice.dueDate), 34, 730, 527);
-    write('For MIDHUNYA’S PETALS', 340, 750, 221, { size: 13, align: 'right', font: 'Times-Bold' });
-    write('Thank you!', 34, 747, 260, { size: 22, font: 'Times-BoldItalic' });
-    write('Thanks for letting us be a part of your special moments. Visit Again!', 34, 782, 527, { size: 11 });
+    const label = !original && invoice.voidedOn ? 'VOID · ' + date(invoice.voidedOn)
+      : balance === 0 ? 'PAID — Balance: ₹0' : received > 0
+      ? 'PARTIALLY PAID · Balance: ' + cash(balance) : 'CREDIT · Balance: ' + cash(balance);
+    write(label, { x: 90, y: 1271, width: columnWidth, size: 25 });
+    write('Received: ' + cash(received), { x: 90, y: 1301, width: 495, size: 23 });
+    if (invoice.dueDate && balance && (original || !invoice.voidedOn)) {
+      write('Due: ' + date(invoice.dueDate), { x: 816, y: 1301, width: 180, size: 23, align: 'right' });
+    }
+    endPage();
   }
   return document;
 }

@@ -11,11 +11,13 @@ const userRepository = require('../repositories/userRepository');
 const { logActivity } = require('./activityService');
 const { pushEventToUser } = require('./realtimeRelayService');
 const { env } = require('../config/env');
+const { requireAvailable } = require('./orderReferenceService');
 const updateSensitiveUser = async (userId, data) => {
   const user = await prisma.$transaction(async (tx) => {
     const updated = await tx.user.update({ where: { id: userId }, data: { ...data, authVersion: { increment: 1 } } });
     await tx.refreshToken.deleteMany({ where: { userId } });
     await tx.passwordResetToken.deleteMany({ where: { userId } });
+    if (data.email !== undefined) await tx.emailVerificationToken.deleteMany({ where: { userId } });
     return updated;
   });
   require('./realtimeRelayService').disconnectUser(userId);
@@ -83,6 +85,7 @@ const updateProfile = async (userId, { fullName, email, phoneNumber, address, pa
     }
 
     payload.email = normalizedEmail;
+    if (normalizedEmail !== current.email) payload.emailVerifiedAt = null;
   }
   if (phoneNumber !== undefined) payload.phoneNumber = phoneNumber || null;
   if (address !== undefined) payload.address = address || null;
@@ -184,6 +187,7 @@ const getCart = async (userId) => {
 };
 
 const addCartItem = async (userId, { productId, quantity, customization }) => {
+  if (customization?.referenceImageId) await requireAvailable(userId, customization.referenceImageId);
   const product = await prisma.product.findUnique({ where: { id: productId } });
   if (!product) throw new ApiError(404, 'Product not found');
 
@@ -346,6 +350,7 @@ const adminUpdateUserDetails = async (adminUserId, targetUserId, { fullName, ema
       throw new ApiError(409, 'Email address is already registered to another user');
     }
     payload.email = normalizedEmail;
+    if (normalizedEmail !== target.email) payload.emailVerifiedAt = null;
   }
   
   if (password) {

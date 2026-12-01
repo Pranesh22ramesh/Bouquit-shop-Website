@@ -5,7 +5,9 @@ import { validatePublicEnv } from './build/validatePublicEnv.mjs'
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  validatePublicEnv(loadEnv(mode, process.cwd(), 'VITE_'));
+  validatePublicEnv(loadEnv(mode, process.cwd(), 'VITE_'), {
+    requireSameOrigin: process.env.VERCEL_ENV === 'production',
+  });
   return {
   plugins: [react()],
   preview: { headers: (() => { const headers = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('./vercel.json', import.meta.url))).headers[0].headers.map(({ key, value }) => [key, value])); headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace("wss://*.supabase.co;", "wss://*.supabase.co http://localhost:5000 http://127.0.0.1:5000;"); return headers; })() },

@@ -1,3 +1,4 @@
+import { useLanguage } from '../context/LanguageContext';
 import React, { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { toast } from "react-hot-toast";
@@ -37,6 +38,7 @@ const defaultCustomization = {
 };
 
 const ProductDetailsPage = () => {
+  const { t } = useLanguage();
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, updateUser, isAuthenticated } = useAuth();
@@ -251,9 +253,9 @@ const ProductDetailsPage = () => {
 
         {/* Breadcrumbs */}
         <nav className="flex text-sm font-medium text-[#81747A] mb-8">
-          <button onClick={() => navigate("/")} className="hover:text-[#254F3C] transition">Home</button>
+          <button onClick={() => navigate("/")} className="hover:text-[#254F3C] transition">{t("Home")}</button>
           <span className="mx-2">/</span>
-          <button onClick={() => navigate("/gallery")} className="hover:text-[#254F3C] transition">Gallery</button>
+          <button onClick={() => navigate("/gallery")} className="hover:text-[#254F3C] transition">{t("Gallery")}</button>
           <span className="mx-2">/</span>
           <span className={isDarkMode ? "text-[#F8F7F2]" : "text-[#24382F]"}>{product.name}</span>
         </nav>
@@ -350,7 +352,7 @@ const ProductDetailsPage = () => {
                   <span className="text-2xl mb-2"></span>
                   <span className="text-sm font-medium">{custom.referenceName || "Choose a reference photo (optional)"}</span>
                   <span className="text-xs text-[#81747A] mt-1">Preview only. Send this image separately on WhatsApp.</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleReference(e.target.files?.[0])} className="sr-only" aria-label="Reference photo" />
+                  <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => handleReference(e.target.files?.[0])} className="sr-only" aria-label={t("Reference photo")} />
                 </label>
               </div>
 
@@ -359,8 +361,8 @@ const ProductDetailsPage = () => {
                 onChange={(e) => setCustom(c => ({ ...c, notes: e.target.value }))}
                 rows={3}
                 maxLength={500}
-                aria-label="Customisation notes"
-                placeholder="Any special requests or notes..."
+                aria-label={t("Customisation notes")}
+                placeholder={t("Any special requests or notes...")}
                 className={`w-full resize-none rounded-xl border p-4 text-sm outline-none transition-shadow focus:ring-2 focus:ring-[#254F3C]/20 ${isDarkMode ? "border-[#3F5144] bg-[#141D18] text-[#F8F7F2]" : "border-[#D7DDD4] bg-[#F8F7F2] text-[#24382F]"}`}
               />
             </div>
@@ -393,11 +395,11 @@ const ProductDetailsPage = () => {
           <ProductReviewPanel product={product} isDarkMode={isDarkMode} onReviewChange={() => {}} />
         </div>
         <section className="mt-10">
-          <h2>Caring for your flowers</h2>
+          <h2>{t("Caring for your flowers")}</h2>
           <p className="mt-2">For cut stems, trim the ends and place them in a clean vase with fresh water. Keep them away from direct sun and change the water daily.</p>
         </section>
         {recent.length > 0 && <section className="mt-10">
-          <h2>Recently viewed</h2>
+          <h2>{t("Recently viewed")}</h2>
           <ul className="mt-2 flex flex-wrap gap-4">{recent.map((item) => <li key={item.id}><Link className="text-link" to={`/product/${item.id}`}>{item.name}</Link></li>)}</ul>
         </section>}
       </div>
@@ -420,8 +422,8 @@ const ProductDetailsPage = () => {
               <span className="font-bold text-xl text-[#254F3C] dark:text-[#D5B36C] mt-2 block">+91 9942071721</span>
             </p>
             <div className="mt-8 flex justify-center gap-4">
-              <button onClick={() => setWhatsappPopupUrl(null)} className={`flex-1 rounded-xl px-5 py-3 font-semibold transition ${isDarkMode ? "bg-[#24382F] hover:bg-[#3F5144] text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`}>Cancel</button>
-              <button onClick={() => { window.open(whatsappPopupUrl, "_blank", "noopener,noreferrer"); setWhatsappPopupUrl(null); }} className="flex-1 rounded-xl bg-[#25D366] px-5 py-3 font-semibold text-white shadow-lg shadow-green-600/30 hover:bg-[#20ba59] transition">Open WhatsApp</button>
+              <button onClick={() => setWhatsappPopupUrl(null)} className={`flex-1 rounded-xl px-5 py-3 font-semibold transition ${isDarkMode ? "bg-[#24382F] hover:bg-[#3F5144] text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-700"}`}>{t("Cancel")}</button>
+              <button onClick={() => { window.open(whatsappPopupUrl, "_blank", "noopener,noreferrer"); setWhatsappPopupUrl(null); }} className="flex-1 rounded-xl bg-[#25D366] px-5 py-3 font-semibold text-white shadow-lg shadow-green-600/30 hover:bg-[#20ba59] transition">{t("Open WhatsApp")}</button>
             </div>
           </div>
         </div>
@@ -441,7 +443,7 @@ const ProductDetailsPage = () => {
                   value={contactInfo.phone}
                   onChange={(e) => setContactInfo({...contactInfo, phone: e.target.value})}
                   className={`w-full rounded-xl border p-3 outline-none ${isDarkMode ? "border-[#3F5144] bg-[#141D18] text-white" : "border-[#D7DDD4] bg-[#F8F7F2]"}`}
-                  placeholder="Enter your phone number"
+                  placeholder={t("Enter your phone number")}
                 />
               </div>
               <div>
@@ -451,16 +453,16 @@ const ProductDetailsPage = () => {
                   onChange={(e) => setContactInfo({...contactInfo, address: e.target.value})}
                   rows={3}
                 maxLength={500}
-                aria-label="Customisation notes"
+                aria-label={t("Customisation notes")}
                   className={`w-full rounded-xl border p-3 outline-none resize-none ${isDarkMode ? "border-[#3F5144] bg-[#141D18] text-white" : "border-[#D7DDD4] bg-[#F8F7F2]"}`}
-                  placeholder="Enter your complete delivery address"
+                  placeholder={t("Enter your complete delivery address")}
                 />
               </div>
             </div>
 
             <div className="mt-8 flex justify-end gap-3">
-              <button onClick={() => setShowAddressModal(false)} className="rounded-xl px-5 py-2.5 font-medium text-[#81747A] hover:bg-black/5 dark:hover:bg-white/5 transition">Cancel</button>
-              <button onClick={() => proceedToWhatsApp(contactInfo.phone, contactInfo.address)} className="rounded-xl bg-[#254F3C] hover:bg-[#183D2B] px-6 py-2.5 font-bold text-white transition disabled:opacity-50" disabled={!contactInfo.phone || !contactInfo.address}>Continue</button>
+              <button onClick={() => setShowAddressModal(false)} className="rounded-xl px-5 py-2.5 font-medium text-[#81747A] hover:bg-black/5 dark:hover:bg-white/5 transition">{t("Cancel")}</button>
+              <button onClick={() => proceedToWhatsApp(contactInfo.phone, contactInfo.address)} className="rounded-xl bg-[#254F3C] hover:bg-[#183D2B] px-6 py-2.5 font-bold text-white transition disabled:opacity-50" disabled={!contactInfo.phone || !contactInfo.address}>{t("Continue")}</button>
             </div>
           </div>
         </div>

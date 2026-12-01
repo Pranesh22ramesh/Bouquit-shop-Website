@@ -23,7 +23,8 @@ async function request(path, { method = 'GET', body, cookie, headers = {} } = {}
   });
   const type = response.headers.get('content-type');
   return { status: response.status, headers: response.headers, cookie: response.headers.get('set-cookie')?.split(';')[0],
-    body: type?.includes('application/pdf') ? Buffer.from(await response.arrayBuffer()) : await response.json() };
+    body: type?.includes('application/pdf') ? Buffer.from(await response.arrayBuffer())
+      : type?.includes('text/csv') ? await response.text() : await response.json() };
 }
 
 test('billing uses the shop owner identity and a separate, protected session', async () => {
@@ -242,6 +243,36 @@ test('reversal, void and reissue preserve history and reconcile on the effective
   assert.equal(after.sales - before.sales, 47000);
   assert.equal(after.collections, before.collections);
   assert.equal(after.outstanding - before.outstanding, 47000);
+});
+
+test('owner sales analytics reconcile day and item totals, voids and safe CSV exports', async () => {
+  const owner = { cookie: ownerCookie };
+  const end = new Date(today + 'T00:00:00Z');
+  end.setUTCDate(end.getUTCDate() + 1);
+  const followingDay = end.toISOString().slice(0, 10);
+  const range = '?' + new URLSearchParams({ from: today, to: followingDay });
+  assert.equal((await request('/api/billing/analytics' + range)).status, 401);
+  assert.equal((await request('/api/billing/analytics?from=2000-01-01&to=' + today, owner)).status, 400);
+  const special = await request('/api/billing/invoices', { ...owner, method: 'POST', body: {
+    requestId: randomUUID(), customerId: customer, kind: 'credit', billDate: today, dueDate: today,
+    lines: [{ name: '=1+1', quantity: 2, rate: '31.25' }],
+  } });
+  assert.equal(special.status, 200, JSON.stringify(special.body));
+  const summary = await request('/api/billing/report', owner);
+  const result = await request('/api/billing/analytics' + range, owner);
+  assert.equal(result.status, 200, JSON.stringify(result.body));
+  assert.equal(result.body.daily.length, 2);
+  assert.equal(result.body.daily[0].date, today);
+  for (const key of ['sales', 'collections', 'expenses', 'outstanding']) {
+    assert.equal(result.body.daily[0][key], summary.body[key]);
+  }
+  assert.equal(result.body.daily[1].outstanding, summary.body.outstanding);
+  assert.ok(result.body.overdueAtClose >= 6250);
+  assert.ok(result.body.items.some(({ name, quantity, sales }) => name === '=1+1' && quantity >= 2 && sales >= 6250));
+  assert.equal(result.body.items.reduce((sum, row) => sum + row.sales, 0), summary.body.sales);
+  const csv = await request('/api/billing/analytics.csv' + range, owner);
+  assert.equal(csv.status, 200);
+  assert.match(csv.body, /"'=1\+1",\d+,\d+\.\d{2}/);
 });
 
 test('logout revokes the billing session immediately', async () => {

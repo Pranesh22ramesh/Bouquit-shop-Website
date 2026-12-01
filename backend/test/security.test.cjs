@@ -70,6 +70,31 @@ test('cookie session endpoints require a CSRF header and exact trusted origins',
   for (const filename of ['/.env', '/.git/config', '/package.json']) assert.equal((await request(filename)).status, 404);
 });
 
+test('public SEO defaults cover schema drift while admin writes and other errors stay visible', async () => {
+  const absent = (code) => async () => { throw Object.assign(new Error('Synthetic database issue'), { code }); };
+  fakePrisma.seoConfig = { findFirst: absent('P2021') };
+  fakePrisma.seoPage = { findUnique: absent('P2022'), findMany: absent('P2021') };
+  try {
+    const config = await request('/api/seo/config');
+    assert.equal(config.status, 200);
+    assert.equal(config.body.config.city, 'Karur');
+    const gallery = await request('/api/seo/pages/gallery');
+    assert.equal(gallery.status, 200);
+    assert.equal(gallery.body.page.pageKey, 'gallery');
+    assert.equal((await request('/api/seo/pages/unknown')).status, 404);
+    assert.ok((await request('/api/seo/pages')).body.pages.some(({ pageKey }) => pageKey === 'home'));
+    const admin = actor('ADMIN');
+    assert.equal((await request('/api/seo/config', { method: 'PUT', token: admin.token, json: { businessName: 'Test' } })).status, 500);
+    fakePrisma.seoConfig.findFirst = absent('P2024');
+    assert.equal((await request('/api/seo/config')).status, 500);
+    fakePrisma.seoConfig.findFirst = async () => ({ city: 'Configured city' });
+    assert.equal((await request('/api/seo/config')).body.config.city, 'Configured city');
+  } finally {
+    delete fakePrisma.seoConfig;
+    delete fakePrisma.seoPage;
+  }
+});
+
 test('sub-admin cannot manage accounts and incrementing authVersion revokes access immediately', async () => {
   const subadmin = actor('SUBADMIN');
   assert.equal((await request('/api/users', { token: subadmin.token })).status, 403);

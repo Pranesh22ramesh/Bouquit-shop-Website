@@ -581,31 +581,89 @@ const amounts = {
   overdueToday: 'Overdue today', expenses: 'Expenses', netMovement: 'Collections less expenses',
 };
 
+function analyticsPreset(period) {
+  const to = today();
+  if (period === 'week') {
+    const monday = new Date(to + 'T00:00:00Z');
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    return { from: monday.toISOString().slice(0, 10), to };
+  }
+  if (period === 'month') return { from: to.slice(0, 8) + '01', to };
+  if (period === 'year') return { from: to.slice(0, 4) + '-01-01', to };
+  return { from: to, to };
+}
+
+function SalesBreakdown({ state }) {
+  return <Data state={state}>{({ daily, items, overdueAtClose }) => <>
+    <section className="card">
+      <h2>Daily sales and collections</h2>
+      <p>Overdue at close {display(overdueAtClose)}</p>
+      <div className="table-wrap"><table>
+        <thead><tr><th scope="col">Date</th><th scope="col">Billed sales</th><th scope="col">Collections</th>
+          <th scope="col">Expenses</th><th scope="col">Closing outstanding</th></tr></thead>
+        <tbody>{daily.map((row) => <tr key={row.date}><th scope="row">{row.date}</th>
+          <td>{display(row.sales)}</td><td>{display(row.collections)}</td>
+          <td>{display(row.expenses)}</td><td>{display(row.outstanding)}</td></tr>)}</tbody>
+      </table></div>
+    </section>
+    <section className="card">
+      <h2>Sales by invoice item</h2>
+      {items.length ? <div className="table-wrap"><table>
+        <thead><tr><th scope="col">Item</th><th scope="col">Net quantity</th><th scope="col">Billed sales</th></tr></thead>
+        <tbody>{items.map(({ name, quantity, sales }) => <tr key={name}><th scope="row">{name}</th>
+          <td>{quantity}</td><td>{display(sales)}</td></tr>)}</tbody>
+      </table></div> : <p>No item sales for these dates.</p>}
+    </section>
+  </>}</Data>;
+}
+
 function Report({ dashboard, analytics, onSelect, revision }) {
   const [range, setRange] = useState({ from: today(), to: today() });
+  const [period, setPeriod] = useState('day');
+  const [dates, setDates] = useState(range);
   const state = useLoad('/report?' + params(range), revision);
+  const breakdown = useLoad(analytics ? '/analytics?' + params(range) : null, revision);
   const latest = useLoad(dashboard ? '/invoices' : null, revision);
   const selected = dashboard ? ['sales', 'collections', 'outstanding', 'overdueToday', 'expenses', 'creditCollections'] : Object.keys(amounts);
   const action = useSubmit();
-  return <>
+  return <div className={analytics ? 'analytics-print' : undefined}>
     {!dashboard && <form className="card filters" onSubmit={(event) => {
       event.preventDefault();
       const fields = Object.fromEntries(new FormData(event.currentTarget));
       setRange({ from: fields.from, to: fields.to || fields.from });
     }}>
-      <Field label={analytics ? 'Start date' : 'Closing date'} name="from" type="date" defaultValue={range.from} required />
-      {analytics && <Field label="End date" name="to" type="date" defaultValue={range.to} required />}
+      {analytics && <Field label="Report period"><select value={period} onChange={(event) => {
+        const value = event.target.value;
+        setPeriod(value);
+        if (value !== 'custom') {
+          const next = analyticsPreset(value);
+          setDates(next);
+          setRange(next);
+        }
+      }}><option value="day">Today</option><option value="week">This week</option><option value="month">This month</option>
+        <option value="year">This year</option><option value="custom">Custom dates</option></select></Field>}
+      <Field label={analytics ? 'Start date' : 'Closing date'} name="from" type="date" value={dates.from} onChange={(event) => {
+        setDates({ ...dates, from: event.target.value });
+        if (analytics) setPeriod('custom');
+      }} required />
+      {analytics && <Field label="End date" name="to" type="date" value={dates.to} onChange={(event) => {
+        setDates({ ...dates, to: event.target.value });
+        setPeriod('custom');
+      }} required />}
       <button>View report</button>
-      <button type="button" disabled={action.busy} onClick={() => action.run(() => download('/report.csv?' + params(range), 'sales-report.csv'))}>Download CSV</button>
+      <button type="button" disabled={action.busy} onClick={() => action.run(() =>
+        download((analytics ? '/analytics.csv?' : '/report.csv?') + params(range), 'sales-report.csv'))}>Download CSV</button>
+      {analytics && <button type="button" disabled={!breakdown.data} onClick={() => window.print()}>Print report</button>}
     </form>}
     <Status {...action} />
     <Data state={state}>{(report) => <div className="metrics">
       {selected.map((key) => <div className="card metric" key={key}><span>{amounts[key]}</span><strong>{display(report[key])}</strong></div>)}
     </div>}</Data>
+    {analytics && <><p className="report-dates">{range.from} – {range.to}</p><SalesBreakdown state={breakdown} /></>}
     {dashboard && <section className="card"><h2>Recent bills</h2>
       <Data state={latest}>{(bills) => <InvoiceTable bills={bills.slice(0, 6)} onSelect={onSelect} />}</Data>
     </section>}
-  </>;
+  </div>;
 }
 
 function Expenses() {

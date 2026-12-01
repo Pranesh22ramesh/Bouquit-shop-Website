@@ -31,11 +31,20 @@ const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage.jsx"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage.jsx"));
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
+import { useLanguage } from "./context/LanguageContext";
 
 
-const Layout = () => <div className="site-shell"><Navbar /><main id="main-content" tabIndex={-1} className="flex-1"><ErrorBoundary><Suspense fallback={<div role="status" className="loading-state"><span className="loading-spinner" />Loading page...</div>}><Outlet /></Suspense></ErrorBoundary></main><Footer /><SiteUtilities /></div>;
+function Layout() {
+  const { t } = useLanguage();
+  return <div className="site-shell"><Navbar /><main id="main-content" tabIndex={-1} className="flex-1">
+    <ErrorBoundary><Suspense fallback={<div role="status" className="loading-state"><span className="loading-spinner" />{t('Loading page...')}</div>}>
+      <Outlet />
+    </Suspense></ErrorBoundary>
+  </main><Footer /><SiteUtilities /></div>;
+}
 
 const App = () => {
+  const { t } = useLanguage();
   return (
     <Routes>
       <Route path="/" element={<Layout />}>
@@ -46,7 +55,7 @@ const App = () => {
         <Route path="contact" element={<ContactPage />} />
         <Route path="privacy" element={<PolicyPage type="privacy" />} />
         <Route path="terms" element={<PolicyPage type="terms" />} />
-        <Route path="faq" element={<div className="page-width"><h1 className="faq-page-title">Ordering questions</h1><FAQ /></div>} />
+        <Route path="faq" element={<div className="page-width"><h1 className="faq-page-title">{t('Ordering questions')}</h1><FAQ /></div>} />
         <Route path="gallery" element={<GalleryPage />} />
         <Route path="shop" element={<GalleryPage />} />
         <Route path="bouquet-studio" element={<FlowerStudioPage key="bouquet" />} />

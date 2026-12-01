@@ -172,6 +172,24 @@ router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy', 
 router.post('/payments', fields('requestId', 'customerId', 'paidOn', 'method', 'notes', 'allocations'),
   route(({ body, user }) => billing.applyPayment(body, user.id)));
 router.get('/report', query('from', 'to'), route(({ query }) => billing.report(query.from, query.to)));
+router.get('/analytics', query('from', 'to'), route(({ query }) => billing.salesAnalytics(query.from, query.to)));
+router.get('/analytics.csv', query('from', 'to'), asyncHandler(async (req, res) => {
+  const { from, to, daily, items, overdueAtClose } = await billing.salesAnalytics(req.query.from, req.query.to);
+  const currency = (paise) => (paise / 100).toFixed(2);
+  const cell = (value) => {
+    const safe = /^[\s\uFEFF]*[=+\-@]|^[\t\r\n]/u.test(value) ? "'" + value : value;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const rows = [
+    'Date,Sales (INR),Collections (INR),Expenses (INR),Closing outstanding (INR)',
+    ...daily.map((row) => [row.date, ...[row.sales, row.collections, row.expenses, row.outstanding].map(currency)].join(',')),
+    '', 'Closing overdue (INR),' + currency(overdueAtClose), '',
+    'Item,Net quantity,Sales (INR)',
+    ...items.map(({ name, quantity, sales }) => [cell(name), quantity, currency(sales)].join(',')),
+  ];
+  await billing.audit(prisma, req.user.id, 'analytics.downloaded', null);
+  res.attachment('analytics-' + from + '-to-' + to + '.csv').type('text/csv').send(rows.join('\r\n') + '\r\n');
+}));
 router.get('/report.csv', query('from', 'to'), asyncHandler(async (req, res) => {
   const result = await billing.report(req.query.from, req.query.to);
   const { from, to, ...amounts } = result;

@@ -40,3 +40,20 @@ html{scroll-padding-top:90px}body{margin:0;background:var(--paper);color:var(--i
 .studio-colours{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:16px 0}
 .studio-colours input{width:52px;height:44px;padding:4px}
 @media(max-width:760px){.home-hero,.studio-grid{grid-template-columns:1fr}.home-hero{padding-block:36px 48px}.hero-copy h1{font-size:clamp(2.95rem,10vw,4.3rem)}.hero-photo{margin-inline:8px}.studio-grid{gap:18px}}
+
+.nav-actions .language-button{width:auto;min-width:44px;padding:0 6px;font-size:12px;white-space:nowrap}
+.menu-language{font-size:13px;justify-self:start}
+html[lang="ta"] .site-shell :is(h1,h2,.text-link){overflow-wrap:anywhere}
+@media(max-width:1100px){
+  html[lang="ta"] .desktop-nav{display:none}
+  html[lang="ta"] .mobile-menu-button{display:inline-flex}
+  html[lang="ta"] .account-button{display:none}
+}
+@media(max-width:760px){
+  html[lang="ta"] .home-hero{grid-template-columns:minmax(0,1fr)}
+  html[lang="ta"] .hero-copy h1{font-size:clamp(1.8rem,8.4vw,3.25rem);line-height:1.22}
+  html[lang="ta"] .section-heading>.text-link{max-width:130px}
+}
+@media(max-width:360px){
+  .nav-actions .language-button{display:none}
+}

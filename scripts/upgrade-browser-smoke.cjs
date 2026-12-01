@@ -65,6 +65,28 @@ async function main() {
     await page.getByRole('button', { name: 'Review request' }).click();
     assert.match(await page.getByRole('link', { name: 'Continue in WhatsApp' }).getAttribute('href'), /Roses/);
 
+    await page.goto(publicOrigin);
+    await page.getByRole('button', { name: 'Select language' }).click();
+    await page.getByRole('heading', { name: /மறக்க முடியாத தருணங்களுக்கு/ }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'ta');
+    await capture('public-home-tamil-390');
+    await page.goto(publicOrigin + '/login');
+    await page.getByLabel('மின்னஞ்சல் முகவரி').waitFor();
+    await page.reload();
+    await page.getByRole('heading', { name: 'மீண்டும் வரவேற்கிறோம்' }).waitFor();
+    await page.goto(publicOrigin + '/gift-finder');
+    await page.getByLabel('விரும்பும் வடிவமைப்பு').selectOption('Bridal Flowers');
+    await page.getByRole('button', { name: 'கிடைக்கும் வடிவமைப்புகளைப் பார்க்கவும்' }).click();
+    await page.getByRole('heading', { name: 'உங்கள் விழாவிற்கான மலர்களைத் தேடுங்கள்' }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get('category'), 'Bridal Flowers');
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.getByRole('button', { name: 'வழிசெலுத்தல் பட்டியைத் திறக்கவும்' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'மொழியைத் தேர்ந்தெடுக்கவும்' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('heading', { name: 'Find flowers for your occasion' }).waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+    await page.setViewportSize({ width: 390, height: 900 });
+
     await page.goto(billingOrigin);
     await page.getByLabel('Email').fill(fixtures.adminEmail);
     await page.getByLabel('Password').fill(fixtures.adminPassword);
@@ -126,10 +148,20 @@ async function main() {
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
     await (await download).saveAs(join(artifactDir, 'synthetic-cash-bill.pdf'));
     await capture('billing-finalized-1440');
+    await page.getByRole('button', { name: 'Sales Analytics' }).click();
+    await page.getByLabel('Report period').selectOption('month');
+    await page.getByRole('heading', { name: 'Sales by invoice item' }).waitFor();
+    await page.getByRole('rowheader', { name: 'Recovered Hand Bouquet' }).waitFor();
+    const csv = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+    assert.match((await csv).suggestedFilename(), /sales-report\.csv$/);
+    await page.emulateMedia({ media: 'print' });
+    assert.equal(await page.getByRole('button', { name: 'Print report' }).isVisible(), false);
+    await page.emulateMedia({ media: 'screen' });
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor();
     assert.deepEqual(failures, []);
-    console.log('Edge verified 15 public viewports, quote preview, owner sign-in, offline sync, encrypted draft recovery, cash bill, PDF download and sign-out.');
+    console.log('Edge verified 15 public viewports, Tamil language persistence, quote preview, owner sign-in, draft recovery, cash bill, PDF download, analytics and sign-out.');
   } finally {
     await browser.close();
   }

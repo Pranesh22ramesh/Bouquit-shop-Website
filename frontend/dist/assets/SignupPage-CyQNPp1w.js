@@ -1,1 +1,0 @@
-import{j as o}from"./vendor-query-B3vcLMlZ.js";import"./vendor-react-O4Eh-hd2.js";import{A as r}from"./AccountFormPage-6PwlvTJF.js";import"./index-CIbTUgZc.js";import"./vendor-seo-Daa3xQDx.js";import"./vendor-ui-DnBzsPGe.js";import"./PasswordInput-Cgsad8qn.js";function u(){return o.jsx(r,{mode:"signup"})}export{u as default};

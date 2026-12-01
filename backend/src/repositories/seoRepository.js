@@ -79,12 +79,25 @@ const DEFAULT_CONFIG = {
   robotsCustomRules: '',
 };
 
-const getOrCreateConfig = async () => {
-  let config = await prisma.seoConfig.findFirst();
-  if (!config) {
-    config = DEFAULT_CONFIG;
+const reportedDrift = new Set();
+async function readPublicMetadata(read, defaults, resource) {
+  try {
+    return await read();
+  } catch (error) {
+    if (error.code !== 'P2021' && error.code !== 'P2022') throw error;
+    const issue = resource + ':' + error.code;
+    if (!reportedDrift.has(issue)) {
+      console.warn('[SEO] Using public defaults while the metadata schema is incomplete.', { resource, code: error.code });
+      reportedDrift.add(issue);
+    }
+    return defaults;
   }
-  return config;
+}
+
+const getConfig = async ({ publicFallback = false } = {}) => {
+  const read = () => prisma.seoConfig.findFirst();
+  const config = publicFallback ? await readPublicMetadata(read, null, 'config') : await read();
+  return config || DEFAULT_CONFIG;
 };
 
 const updateConfig = async (data) => {
@@ -95,19 +108,14 @@ const updateConfig = async (data) => {
   return prisma.seoConfig.update({ where: { id: config.id }, data });
 };
 
-const getOrCreatePage = async (pageKey) => {
-  let page = await prisma.seoPage.findUnique({ where: { pageKey } });
-  if (!page) {
-    const defaults = DEFAULT_PAGES.find((p) => p.pageKey === pageKey);
-    if (defaults) {
-      page = defaults;
-    }
-  }
-  return page;
+const getPage = async (pageKey) => {
+  const page = await readPublicMetadata(() => prisma.seoPage.findUnique({ where: { pageKey } }), null, 'pages');
+  return page || DEFAULT_PAGES.find((item) => item.pageKey === pageKey);
 };
 
-const getAllPages = async () => {
-  const existing = await prisma.seoPage.findMany({ orderBy: { pageKey: 'asc' } });
+const getAllPages = async ({ publicFallback = false } = {}) => {
+  const read = () => prisma.seoPage.findMany({ orderBy: { pageKey: 'asc' } });
+  const existing = publicFallback ? await readPublicMetadata(read, [], 'pages') : await read();
   const existingKeys = existing.map((p) => p.pageKey);
   const missing = DEFAULT_PAGES.filter((p) => !existingKeys.includes(p.pageKey));
   if (missing.length > 0) {
@@ -130,4 +138,4 @@ const upsertPage = async (pageKey, data) => {
   });
 };
 
-module.exports = { getOrCreateConfig, updateConfig, getOrCreatePage, getAllPages, upsertPage, DEFAULT_PAGES };
+module.exports = { getConfig, updateConfig, getPage, getAllPages, upsertPage, DEFAULT_PAGES };

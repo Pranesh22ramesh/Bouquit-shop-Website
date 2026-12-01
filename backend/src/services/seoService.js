@@ -2,7 +2,7 @@
 const seoRepository = require('../repositories/seoRepository');
 const { prisma } = require('../config/prisma');
 
-const getConfig = async () => seoRepository.getOrCreateConfig();
+const getConfig = () => seoRepository.getConfig({ publicFallback: true });
 
 const updateConfig = async (data) => {
   // Sanitize: only allow known fields
@@ -21,12 +21,12 @@ const updateConfig = async (data) => {
 };
 
 const getPage = async (pageKey) => {
-  const page = await seoRepository.getOrCreatePage(pageKey);
+  const page = await seoRepository.getPage(pageKey);
   if (!page) return null;
   return page;
 };
 
-const getAllPages = async () => seoRepository.getAllPages();
+const getAllPages = () => seoRepository.getAllPages({ publicFallback: true });
 
 const upsertPage = async (pageKey, data) => {
   const allowed = [
@@ -43,7 +43,7 @@ const upsertPage = async (pageKey, data) => {
 
 const xmlEscape = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[char]));
 const generateSitemap = async () => {
-  const config = await seoRepository.getOrCreateConfig();
+  const config = await getConfig();
   const siteUrl = (config.siteUrl || 'https://karurflowershop.vercel.app').replace(/\/$/, '');
 
   const staticPages = [
@@ -96,7 +96,7 @@ const generateSitemap = async () => {
 };
 
 const generateRobots = async () => {
-  const config = await seoRepository.getOrCreateConfig();
+  const config = await getConfig();
   const siteUrl = (config.siteUrl || 'https://karurflowershop.vercel.app').replace(/\/$/, '');
 
   let robots = `User-agent: *
@@ -175,7 +175,7 @@ const getSeoHealthCheck = async () => {
   }
 
   // Check config
-  const config = await seoRepository.getOrCreateConfig();
+  const config = await seoRepository.getConfig();
   if (!config.ga4MeasurementId) {
     issues.push({ severity: 'info', page: 'config', issue: 'Google Analytics 4 ID not configured' });
     score -= 5;

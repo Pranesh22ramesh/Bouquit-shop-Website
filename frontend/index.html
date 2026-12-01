@@ -11,7 +11,7 @@
     imagesrcset="/gallery/bouquet/hero-480.webp 480w, /gallery/bouquet/hero-640.webp 640w"
     imagesizes="calc(100vw - 40px)" />
   <link rel="preload" as="image" fetchpriority="high" media="(min-width: 761px)" href="/gallery/bouquet/hero-800.webp" />
-  <script src="/theme-init.js"></script>
+  <script>try { document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark'); } catch {}</script>
 </head>
 <body>
   <div id="root"></div>

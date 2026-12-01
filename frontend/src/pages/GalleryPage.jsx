@@ -1,3 +1,4 @@
+import { useLanguage } from '../context/LanguageContext';
 import React from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -12,6 +13,7 @@ const money = new Intl.NumberFormat('en-IN', {
 const sorts = ['latest', 'price-low', 'price-high'];
 
 export default function GalleryPage() {
+  const { t } = useLanguage();
   const [params, setParams] = useSearchParams();
   const search = (params.get('q') || '').trim().slice(0, 100);
   const category = (params.get('category') || '').trim().slice(0, 60);
@@ -50,52 +52,55 @@ export default function GalleryPage() {
   return (
     <div className="page-width shop-page">
       <SeoHead seoOverride={{ title: 'Shop flowers | Midhunyas Petals' }} />
-      <p className="eyebrow">The collection</p>
-      <h1>Find flowers for your occasion</h1>
+      <p className="eyebrow">{t("The collection")}</p>
+      <h1>{t("Find flowers for your occasion")}</h1>
       <div className="catalog-toolbar">
         <CatalogSearch key={search} initialValue={search} onSearch={(value) => changeFilter('q', value)} />
         <label>
-          Sort by
+          {t("Sort by")}
           <select value={sort} onChange={(event) => changeFilter('sort', event.target.value)}>
-            <option value="latest">Latest designs</option>
-            <option value="price-low">Price: low to high</option>
-            <option value="price-high">Price: high to low</option>
+            <option value="latest">{t("Latest designs")}</option>
+            <option value="price-low">{t("Price: low to high")}</option>
+            <option value="price-high">{t("Price: high to low")}</option>
           </select>
         </label>
       </div>
       <div className="button-row">
-        <Link className="text-link" to="/gift-finder">Find a gift</Link>
-        {budget && <button className="button secondary" onClick={() => changeFilter('budget', '')}>Remove {money.format(Number(budget))} budget</button>}
-        {available && <button className="button secondary" onClick={() => changeFilter('available', '')}>Include unavailable designs</button>}
+        <Link className="text-link" to="/gift-finder">{t("Find a gift")}</Link>
+        {budget && <button className="button secondary" onClick={() => changeFilter('budget', '')}>
+          {t('Remove {amount} budget', { amount: money.format(Number(budget)) })}
+        </button>}
+        {available && <button className="button secondary" onClick={() => changeFilter('available', '')}>{t("Include unavailable designs")}</button>}
       </div>
-      <nav className="category-nav" aria-label="Flower categories">
+      <nav className="category-nav" aria-label={t("Flower categories")}>
         {[{ value: '', label: 'All flowers' }, ...categories].map(({ value, label }) => (
           <button key={value} className={category === value ? 'selected' : ''} aria-pressed={category === value}
             onClick={() => changeFilter('category', value)}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </nav>
 
-      {isPending && <div role="status" className="loading-state"><span className="loading-spinner" />Loading flowers…</div>}
+      {isPending && <div role="status" className="loading-state"><span className="loading-spinner" />{t("Loading flowers…")}</div>}
       {isError && (
         <div role="alert" className="empty-state">
-          <h2>We couldn’t load the collection</h2>
-          <button className="button" onClick={() => refetch()}>Try again</button>
+          <h2>{t("We couldn’t load the collection")}</h2>
+          <button className="button" onClick={() => refetch()}>{t("Try again")}</button>
         </div>
       )}
       {data && !data.products.length && (
         <div className="empty-state">
-          <h2>{data.totalProducts ? 'This page is unavailable' : 'No designs found'}</h2>
+          <h2>{data.totalProducts ? t("This page is unavailable") : t("No designs found")}</h2>
           {data.totalProducts
-            ? <Link className="button secondary" to={pageUrl(1)}>View first page</Link>
-            : <button className="button secondary" onClick={() => setParams({})}>Clear filters</button>}
+            ? <Link className="button secondary" to={pageUrl(1)}>{t("View first page")}</Link>
+            : <button className="button secondary" onClick={() => setParams({})}>{t("Clear filters")}</button>}
         </div>
       )}
       {data?.products.length > 0 && (
         <>
           <p className="results-count" role="status">
-            {data.totalProducts} {data.totalProducts === 1 ? 'design' : 'designs'} · Page {page} of {data.totalPages}
+            {t(data.totalProducts === 1 ? '{count} design · Page {page} of {total}' : '{count} designs · Page {page} of {total}',
+              { count: data.totalProducts, page, total: data.totalPages })}
           </p>
           <div className="product-grid">
             {data.products.map((product) => (
@@ -104,21 +109,21 @@ export default function GalleryPage() {
                   <div className="catalog-image">
                     <img src={product.image || '/logo.png'} alt="" loading="lazy" width="480" height="540" />
                   </div>
-                  <p>{product.category}</p>
+                  <p>{t(product.category)}</p>
                   <h2>{product.name}</h2>
                   <div className="product-price">
                     {money.format(product.badge === 'Offer' ? product.offerPrice ?? product.price : product.price)}
                   </div>
                 </Link>
-                <span className="product-availability">{product.status === 'Unavailable' ? 'Currently unavailable' : 'View design & options'}</span>
+                <span className="product-availability">{product.status === 'Unavailable' ? t("Currently unavailable") : t("View design & options")}</span>
                 <CatalogActions product={product} />
               </article>
             ))}
           </div>
           {data.totalPages > 1 && (
-            <nav className="catalog-pagination" aria-label="Collection pages">
-              {page > 1 && <Link className="button secondary" to={pageUrl(page - 1)} rel="prev">Previous</Link>}
-              {page < data.totalPages && page < 10000 && <Link className="button secondary" to={pageUrl(page + 1)} rel="next">Next</Link>}
+            <nav className="catalog-pagination" aria-label={t("Collection pages")}>
+              {page > 1 && <Link className="button secondary" to={pageUrl(page - 1)} rel="prev">{t("Previous")}</Link>}
+              {page < data.totalPages && page < 10000 && <Link className="button secondary" to={pageUrl(page + 1)} rel="next">{t("Next")}</Link>}
             </nav>
           )}
         </>

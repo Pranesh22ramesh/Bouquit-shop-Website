@@ -303,10 +303,14 @@ async function statement(customerId, from, to) {
   }, { isolationLevel: 'RepeatableRead' });
 }
 
-async function report(from = today(), to = from) {
+const reportRange = (from, to) => {
   date(from, 'Start date');
   date(to, 'End date');
   if (from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) throw invalid('Select a date range of up to 367 days.');
+};
+
+async function report(from = today(), to = from) {
+  reportRange(from, to);
   const [result] = await prisma.$queryRaw`WITH billed_events AS (${billedMovements}), sales AS (
     SELECT coalesce(sum(total), 0)::float8 AS "sales",
       coalesce(sum(total) FILTER (WHERE kind = 'cash'), 0)::float8 AS "cashSales",
@@ -326,6 +330,58 @@ async function report(from = today(), to = from) {
       - coalesce((SELECT sum(amount) FROM billing.cash_movement WHERE paid_on <= ${to}::date), 0))::float8 AS "outstanding",
       coalesce((SELECT sum(total - received) FROM billing.invoice WHERE voided_on IS NULL AND due_date < ${today()}::date), 0)::float8 AS "overdueToday"
   ) SELECT *, collections."collections" - expenses."expenses" AS "netMovement" FROM sales, collections, expenses, balances`;
+  return { from, to, ...result };
+}
+
+async function salesAnalytics(from = today(), to = from) {
+  reportRange(from, to);
+  const [result] = await prisma.$queryRaw`
+    WITH billed_events AS (${billedMovements}),
+    opening AS (
+      SELECT coalesce((SELECT sum(total) FROM billed_events WHERE effective < ${from}::date), 0)
+        - coalesce((SELECT sum(amount) FROM billing.cash_movement WHERE paid_on < ${from}::date), 0) AS balance
+    ), sales AS (
+      SELECT effective, sum(total) AS amount FROM billed_events
+      WHERE effective BETWEEN ${from}::date AND ${to}::date GROUP BY effective
+    ), collections AS (
+      SELECT paid_on, sum(amount) AS amount FROM billing.cash_movement
+      WHERE paid_on BETWEEN ${from}::date AND ${to}::date GROUP BY paid_on
+    ), spending AS (
+      SELECT spent_on, sum(amount) AS amount FROM billing.expense
+      WHERE spent_on BETWEEN ${from}::date AND ${to}::date GROUP BY spent_on
+    ), daily AS (
+      SELECT (${from}::date + days.day_index)::text AS date,
+        coalesce(sales.amount, 0) AS sales, coalesce(collections.amount, 0) AS collections,
+        coalesce(spending.amount, 0) AS expenses,
+        opening.balance + sum(coalesce(sales.amount, 0) - coalesce(collections.amount, 0))
+          OVER (ORDER BY days.day_index ROWS UNBOUNDED PRECEDING) AS outstanding
+      FROM generate_series(0, ${to}::date - ${from}::date) AS days(day_index)
+      CROSS JOIN opening
+      LEFT JOIN sales ON sales.effective = ${from}::date + days.day_index
+      LEFT JOIN collections ON collections.paid_on = ${from}::date + days.day_index
+      LEFT JOIN spending ON spending.spent_on = ${from}::date + days.day_index
+    ), item_events AS (
+      SELECT lines, 1 AS direction FROM billing.invoice WHERE bill_date BETWEEN ${from}::date AND ${to}::date
+      UNION ALL
+      SELECT lines, -1 FROM billing.invoice WHERE voided_on BETWEEN ${from}::date AND ${to}::date
+    ), items AS (
+      SELECT entry->>'name' AS name, sum((entry->>'quantity')::integer * direction) AS quantity,
+        sum((entry->>'amount')::bigint * direction) AS sales
+      FROM item_events CROSS JOIN LATERAL jsonb_array_elements(lines) AS entry GROUP BY entry->>'name'
+      HAVING sum((entry->>'quantity')::integer * direction) <> 0 OR sum((entry->>'amount')::bigint * direction) <> 0
+      ORDER BY sales DESC, name
+    ), overdue_invoices AS (
+      SELECT invoice.id, invoice.total
+      FROM billing.invoice
+      WHERE bill_date <= ${to}::date AND due_date < ${to}::date AND (voided_on IS NULL OR voided_on > ${to}::date)
+    ), overdue AS (
+      SELECT i.total - coalesce(sum(m.amount), 0) AS balance
+      FROM overdue_invoices i LEFT JOIN billing.cash_movement m ON m.invoice_id = i.id AND m.paid_on <= ${to}::date
+      GROUP BY i.id, i.total
+    )
+    SELECT (SELECT coalesce(jsonb_agg(to_jsonb(daily) ORDER BY date), '[]'::jsonb) FROM daily) AS daily,
+      (SELECT coalesce(jsonb_agg(to_jsonb(items) ORDER BY sales DESC, name), '[]'::jsonb) FROM items) AS items,
+      (SELECT coalesce(sum(balance), 0)::float8 FROM overdue) AS "overdueAtClose"`;
   return { from, to, ...result };
 }
 
@@ -376,4 +432,4 @@ const auditHistory = (page) => prisma.$queryRaw`SELECT id::text, action, target,
   FROM billing.audit ORDER BY id DESC LIMIT 50 OFFSET ${pageOffset(page ?? '1')}`;
 
 module.exports = { applyPayment, audit, auditHistory, createCustomer, createInvoice, customers, expenses, getInvoice, history,
-  invoiceFields, money, normalizeInvoice, products, recordExpense, report, saveProduct, statement, today, uuid };
+  invoiceFields, money, normalizeInvoice, products, recordExpense, report, salesAnalytics, saveProduct, statement, today, uuid };

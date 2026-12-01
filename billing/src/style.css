@@ -99,4 +99,5 @@ td p { margin: .4rem 0 0; overflow-wrap: anywhere; }
   header, aside, button, .skip, form { display: none !important; }
   .workspace { display: block; }
   .card { break-inside: avoid; border: 0; }
+  .analytics-print .card { break-inside: auto; }
 }

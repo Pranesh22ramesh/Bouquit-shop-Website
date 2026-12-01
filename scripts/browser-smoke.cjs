@@ -95,10 +95,10 @@ async function main() {
     await capture('390-cart');
     await page.getByRole('button', { name: 'Proceed to Standard Checkout' }).click();
     await page.locator('#checkout-form').waitFor();
-    await page.getByPlaceholder('Street Address, Area').fill('12 Flower Street');
-    const inputs = page.locator('#checkout-form input[type="text"]');
-    await inputs.nth(1).fill('Karur');
-    await inputs.nth(2).fill('639001');
+    assert.equal(await page.getByText('₹1,100', { exact: true }).count(), 3, 'Line, subtotal and total show the customized price');
+    await page.getByLabel('Address', { exact: true }).fill('12 Flower Street');
+    await page.getByLabel('City', { exact: true }).fill('Karur');
+    await page.getByLabel('Postal Code', { exact: true }).fill('639001');
     await capture('390-checkout');
     const [response] = await Promise.all([page.waitForResponse((r) => r.url().endsWith('/api/orders') && r.request().method() === 'POST'), page.locator('#checkout-form button[type="submit"]').click()]);
     assert.equal(response.status(), 201);

@@ -1,5 +1,16 @@
 # Storefront and billing upgrade
 
+## Sales reporting, Tamil storefront, and SEO recovery
+
+- Added owner-only date presets, daily ledger trends, historical overdue balance, invoice-item sales and printable analytics. CSV item names are neutralized before spreadsheet import. Billing API checks reconciled billed sales, collections, expenses, and outstanding amounts with the daily report, including cash reversals and voids.
+- Added Tamil and English selection to the public storefront. The preference applies after reload. Navigation, homepage, FAQs, catalog filters, both studios, gift finder, sign-in and recovery, and major cart and checkout fields have Tamil strings. Merchant-entered catalog text, some order and product details, admin tools, and billing still have English-only content.
+- Checkout now uses the existing cart pricing rule to display customized item amounts. Shipping fields have programmatic labels and the earliest requested delivery date follows Asia/Kolkata.
+- Public SEO metadata falls back to the shop defaults when PostgreSQL reports a missing table or column. Other failures and admin operations remain visible to operators. Added an additive SQL repair for missing SEO tables. The exact live cause remains unconfirmed without Render logs or the production schema.
+- The authenticated Vercel CLI confirmed the public project root is `frontend` and the production API URL differs from `/api`. Billing is a separate project rooted at `.`. The live settings, deployment aliases, and production database were left unchanged while the backup gate remains blocked.
+- Billing uses the storefront's WebAssembly Rollup package after Windows application control rejected the native module. Both toolchains retain their existing build entry points.
+- Final local regression passed 16 backend tests, 11 billing API tests, PostgreSQL checkout, both Edge suites, and the WhatsApp mock. The SEO repair ran twice on a new isolated database. Prisma could write both tables and PostgreSQL reported RLS enabled. Frontend lint reported zero errors and five existing warnings.
+- The local mobile Lighthouse run measured LCP at 2.41 seconds and CLS at 0. Performance was 98 and accessibility, best practices, and SEO were 100. The Tamil dictionary is loaded on demand. The HTML initializes the stored theme with the same fixed script under a CSP hash, avoiding a blocking request. Production performance still needs measurement.
+
 ## Invoice archives and draft recovery
 
 - A fresh PostgreSQL check reached the configured production runtime and session pools with TLS required. Both rejected the saved passwords. Render and Supabase displayed sign-in screens. Production backup, migration, live SEO diagnosis, and promotion remain blocked.
@@ -77,8 +88,8 @@ The Cloud API and scheduled workflow require owner approval of messaging costs, 
 ## Material limits
 
 - Production Render and Supabase settings remain unverified. Render's direct health URL returns HTTP 200. The existing storefront proxy health URL returns HTTP 404. The existing legal and reset-email release checks still require evidence. There has been no production migration or billing deployment.
-- Offline draft saves stay in the open tab until reconnection. They do not survive a browser restart. The server issues invoice numbers and records financial changes only after reconnection.
-- Billing still needs a dedicated backup UI, a full reconciliation workflow, and richer sales trends and product reports. Reversals are recorded in the ledger.
+- In-memory offline draft saves remain queued in the open tab. Owners can keep an encrypted browser copy to recover a draft after closing the tab. The server issues invoice numbers and records financial changes only after reconnection.
+- Billing still needs a dedicated backup UI and a recorded cash reconciliation workflow. Reversals are recorded in the ledger.
 - Storefront work remains for full Tamil localization, verified delivery and pickup settings, and an inventory grounded assistant. The two studio forms prepare WhatsApp quote requests with colour swatches. They do not render a finished bouquet or quote a price.
 - PDF exports are capped at 50 invoices and 1,200 items per download. Original copies reproduce the finalized invoice snapshot with its initial payment.
 - The invoices do not calculate GST. Confirm whether the shop can issue this invoice format for its transactions before using it in production.

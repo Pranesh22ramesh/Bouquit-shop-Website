@@ -1,0 +1,1 @@
+import{j as o}from"./vendor-query-B3vcLMlZ.js";import"./vendor-react-O4Eh-hd2.js";import{A as m}from"./AccountFormPage-IxrMRQjb.js";import"./index-C2t6RTU4.js";import"./vendor-seo-Daa3xQDx.js";import"./vendor-ui-DnBzsPGe.js";import"./PasswordInput-DM4iDmPf.js";function s(){return o.jsx(m,{mode:"admin"})}export{s as default};

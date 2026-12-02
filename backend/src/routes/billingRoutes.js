@@ -13,6 +13,7 @@ const { checkCredentials } = require('../services/authService');
 const { countOwnerAttempt, hasOwnerFactor, ownerOnly, verifyOwnerFactor } = require('../services/ownerAuthService');
 const billing = require('../services/billingService');
 const corrections = require('../services/billingCorrections');
+const { cashClosing, recordCashClosing } = require('../services/billingClosing');
 const drafts = require('../services/billingDraftService');
 const { invoicePdf, statementPdf } = require('../services/invoicePdf');
 const { listInvoiceDocuments, loadInvoiceDocument } = require('../services/invoiceDocuments');
@@ -172,6 +173,9 @@ router.get('/invoices/:id/pdf', strictRequest({ params: ['id'], query: ['copy', 
 router.post('/payments', fields('requestId', 'customerId', 'paidOn', 'method', 'notes', 'allocations'),
   route(({ body, user }) => billing.applyPayment(body, user.id)));
 router.get('/report', query('from', 'to'), route(({ query }) => billing.report(query.from, query.to)));
+router.get('/cash-closing', query('day'), route(({ query }) => cashClosing(query.day)));
+router.post('/cash-closing', fields('day', 'requestId', 'opening', 'counted', 'note'),
+  route(({ body, user }) => recordCashClosing(body, user.id)));
 router.get('/analytics', query('from', 'to'), route(({ query }) => billing.salesAnalytics(query.from, query.to)));
 router.get('/analytics.csv', query('from', 'to'), asyncHandler(async (req, res) => {
   const { from, to, daily, items, overdueAtClose } = await billing.salesAnalytics(req.query.from, req.query.to);

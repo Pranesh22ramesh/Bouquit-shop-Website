@@ -275,6 +275,37 @@ test('owner sales analytics reconcile day and item totals, voids and safe CSV ex
   assert.match(csv.body, /"'=1\+1",\d+,\d+\.\d{2}/);
 });
 
+test('cash closing records physical counts and preserves the original ledger snapshot', async () => {
+  const owner = { cookie: ownerCookie };
+  const path = '/api/billing/cash-closing';
+  const closing = { day: today, opening: '100.50', counted: '230.75', note: 'Synthetic cash count', requestId: randomUUID() };
+  const save = (data) => request(path, { ...owner, method: 'POST', body: data });
+  assert.equal((await request(path)).status, 401);
+  const before = (await request(path, owner)).body;
+  const [first, retry] = await Promise.all([save(closing), save(closing)]);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(retry.body.id, first.body.id);
+  assert.equal((await save({ ...closing, counted: '1.00' })).status, 409);
+  assert.equal((await save({ ...closing, requestId: randomUUID(), day: '2099-11-01' })).status, 400);
+
+  const extra = await request('/api/billing/invoices', { ...owner, method: 'POST', body: {
+    requestId: randomUUID(), customerId: customer, kind: 'cash', billDate: today, method: 'Cash',
+    lines: [{ name: 'Late synthetic cash sale', quantity: 1, rate: '30.00' }],
+  } });
+  assert.equal(extra.status, 200);
+  const upi = await request('/api/billing/expenses', { ...owner, method: 'POST', body: {
+    requestId: randomUUID(), spentOn: today, amount: '10.00', category: 'Synthetic bank expense', method: 'UPI',
+  } });
+  assert.equal(upi.status, 200);
+  const result = (await request(path, owner)).body;
+  assert.equal(result.receipts - before.receipts, 3000);
+  assert.equal(result.expenses, before.expenses);
+  const matching = result.records.filter(({ id }) => id === first.body.id);
+  assert.equal(matching.length, 1);
+  assert.equal(matching[0].receipts, before.receipts);
+  assert.equal(matching[0].difference, 23075 - 10050 - before.receipts + before.expenses);
+});
+
 test('logout revokes the billing session immediately', async () => {
   assert.equal((await request('/api/billing/session', { method: 'DELETE', cookie: ownerCookie })).status, 200);
   assert.equal((await request('/api/billing/invoices', { cookie: ownerCookie })).status, 401);

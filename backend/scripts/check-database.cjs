@@ -20,6 +20,7 @@ const { PrismaClient } = require('@prisma/client');
         to_regclass('public.auth_request_window') IS NOT NULL AS "authRateLimit",
         to_regclass('billing.invoice') IS NOT NULL AS "billingInvoices",
         to_regclass('billing.invoice_document') IS NOT NULL AS "billingInvoiceDocuments",
+        to_regclass('billing.cash_closing') IS NOT NULL AS "billingCashClosing",
         to_regclass('billing.cash_movement') IS NOT NULL AS "billingCorrections"`;
       console.log(JSON.stringify({ connection: name, connected: result.connected === 1, tlsRequested: ['require', 'verify-full'].includes(url.searchParams.get('sslmode')), sessionVersionColumn: columns.length === 1, privateTablesWithRls: security.filter((row) => row.relrowsecurity).length, expectedPrivateTables: 8, schema, readOnly: true }));
     } catch (error) { console.log(JSON.stringify({ connection: name, connected: false, code: error.errorCode || error.code || 'CONNECTION_FAILED', changed: false })); process.exitCode = 1; }

@@ -10,6 +10,8 @@
 - Billing uses the storefront's WebAssembly Rollup package after Windows application control rejected the native module. Both toolchains retain their existing build entry points.
 - Final local regression passed 16 backend tests, 11 billing API tests, PostgreSQL checkout, both Edge suites, and the WhatsApp mock. The SEO repair ran twice on a new isolated database. Prisma could write both tables and PostgreSQL reported RLS enabled. Frontend lint reported zero errors and five existing warnings.
 - The local mobile Lighthouse run measured LCP at 2.41 seconds and CLS at 0. Performance was 98 and accessibility, best practices, and SEO were 100. The Tamil dictionary is loaded on demand. The HTML initializes the stored theme with the same fixed script under a CSP hash, avoiding a blocking request. Production performance still needs measurement.
+- Daily Closing records the owner’s opening and counted cash against the cash ledger at the time of the count. The original difference and note remain in history. Later receipts or expense changes surface for review. UPI, cards and other non-cash methods do not contribute to the cash count.
+- The targeted follow-up passed 12 billing API tests and the Edge cash-count workflow. An isolated PostgreSQL restore preserved both cash counts, both matching audit records, and 48 invoice PDFs. PDF checksums and invoice balances reconciled, RLS was enabled for cash closing, and browser database roles had no read access.
 
 ## Invoice archives and draft recovery
 
@@ -89,7 +91,7 @@ The Cloud API and scheduled workflow require owner approval of messaging costs, 
 
 - Production Render and Supabase settings remain unverified. Render's direct health URL returns HTTP 200. The existing storefront proxy health URL returns HTTP 404. The existing legal and reset-email release checks still require evidence. There has been no production migration or billing deployment.
 - In-memory offline draft saves remain queued in the open tab. Owners can keep an encrypted browser copy to recover a draft after closing the tab. The server issues invoice numbers and records financial changes only after reconnection.
-- Billing still needs a dedicated backup UI and a recorded cash reconciliation workflow. Reversals are recorded in the ledger.
+- Billing still needs a dedicated backup UI. Reversals and cash counts are recorded in the ledger.
 - Storefront work remains for full Tamil localization, verified delivery and pickup settings, and an inventory grounded assistant. The two studio forms prepare WhatsApp quote requests with colour swatches. They do not render a finished bouquet or quote a price.
 - PDF exports are capped at 50 invoices and 1,200 items per download. Original copies reproduce the finalized invoice snapshot with its initial payment.
 - The invoices do not calculate GST. Confirm whether the shop can issue this invoice format for its transactions before using it in production.

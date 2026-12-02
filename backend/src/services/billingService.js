@@ -431,5 +431,5 @@ const expenses = (page) => prisma.$queryRaw`SELECT id, spent_on::text AS "spentO
 const auditHistory = (page) => prisma.$queryRaw`SELECT id::text, action, target, created_at AS "createdAt"
   FROM billing.audit ORDER BY id DESC LIMIT 50 OFFSET ${pageOffset(page ?? '1')}`;
 
-module.exports = { applyPayment, audit, auditHistory, createCustomer, createInvoice, customers, expenses, getInvoice, history,
+module.exports = { applyPayment, audit, auditHistory, createCustomer, createInvoice, customers, date, expenses, getInvoice, history,
   invoiceFields, money, normalizeInvoice, products, recordExpense, report, salesAnalytics, saveProduct, statement, today, uuid };

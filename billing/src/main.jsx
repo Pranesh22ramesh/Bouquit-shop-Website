@@ -617,6 +617,51 @@ function SalesBreakdown({ state }) {
   </>}</Data>;
 }
 
+function CashClosing({ day }) {
+  const [revision, setRevision] = useState(0);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const state = useLoad('/cash-closing?' + params({ day }), revision);
+  const action = useSubmit();
+  return <section className="card">
+    <h2>Cash reconciliation</h2>
+    <Data state={state}>{({ receipts, expenses, records }) => <>
+      <p>Cash received {display(receipts)} · Cash expenses {display(expenses)}</p>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const fields = Object.fromEntries(new FormData(form));
+        action.run(async () => {
+          await api('/cash-closing', { method: 'POST', body: { ...fields, day, requestId } });
+          setRequestId(crypto.randomUUID());
+          setRevision((value) => value + 1);
+          form.reset();
+        }, 'Cash count recorded.');
+      }}>
+        <div className="grid">
+          <Amount name="opening" label="Opening cash (₹)" required />
+          <Amount name="counted" label="Counted cash (₹)" required />
+        </div>
+        <Field label="Reconciliation note"><textarea name="note" maxLength={500} /></Field>
+        <button className="primary" disabled={action.busy}>Record cash count</button>
+      </form>
+      <Status {...action} />
+      {records.length > 0 && <>
+        {(records[0].receipts !== receipts || records[0].expenses !== expenses) &&
+          <p className="notice">Cash ledger totals changed after the latest count.</p>}
+        <div className="table-wrap"><table>
+          <thead><tr><th scope="col">Recorded</th><th scope="col">Expected cash</th>
+            <th scope="col">Counted cash</th><th scope="col">Difference</th><th scope="col">Note</th></tr></thead>
+          <tbody>{records.map((record) => <tr key={record.id}>
+            <th scope="row"><time dateTime={record.createdAt}>{new Date(record.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</time></th>
+            <td>{display(record.opening + record.receipts - record.expenses)}</td>
+            <td>{display(record.counted)}</td><td>{display(record.difference)}</td><td>{record.note}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </>}
+    </>}</Data>
+  </section>;
+}
+
 function Report({ dashboard, analytics, onSelect, revision }) {
   const [range, setRange] = useState({ from: today(), to: today() });
   const [period, setPeriod] = useState('day');
@@ -660,6 +705,7 @@ function Report({ dashboard, analytics, onSelect, revision }) {
       {selected.map((key) => <div className="card metric" key={key}><span>{amounts[key]}</span><strong>{display(report[key])}</strong></div>)}
     </div>}</Data>
     {analytics && <><p className="report-dates">{range.from} – {range.to}</p><SalesBreakdown state={breakdown} /></>}
+    {!dashboard && !analytics && <CashClosing key={range.to} day={range.to} />}
     {dashboard && <section className="card"><h2>Recent bills</h2>
       <Data state={latest}>{(bills) => <InvoiceTable bills={bills.slice(0, 6)} onSelect={onSelect} />}</Data>
     </section>}

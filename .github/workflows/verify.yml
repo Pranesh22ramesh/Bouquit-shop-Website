@@ -69,7 +69,8 @@ jobs:
             -f supabase/private-table-security.sql -f backend/prisma/preserve-customer-orders.sql \
             -f backend/prisma/billing-upgrade.sql -f backend/prisma/billing-notifications.sql -f backend/prisma/billing-drafts.sql \
             -f backend/prisma/billing-corrections.sql -f backend/prisma/billing-invoice-documents.sql -f backend/prisma/customer-email-verification.sql \
-            -f backend/prisma/private-order-references.sql -f backend/prisma/distributed-auth-limits.sql
+            -f backend/prisma/private-order-references.sql -f backend/prisma/distributed-auth-limits.sql \
+            -f backend/prisma/billing-cash-closing.sql
       - name: Run checkout, billing and notification tests
         run: |
           npm test

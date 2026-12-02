@@ -158,10 +158,16 @@ async function main() {
     await page.emulateMedia({ media: 'print' });
     assert.equal(await page.getByRole('button', { name: 'Print report' }).isVisible(), false);
     await page.emulateMedia({ media: 'screen' });
+    await page.getByRole('button', { name: 'Daily Closing' }).click();
+    await page.getByLabel('Opening cash (₹)').fill('100.00');
+    await page.getByLabel('Counted cash (₹)').fill('250.50');
+    await page.getByLabel('Reconciliation note').fill('Synthetic register closing');
+    await page.getByRole('button', { name: 'Record cash count' }).click();
+    await page.getByRole('cell', { name: 'Synthetic register closing' }).first().waitFor();
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('heading', { name: 'Owner sign-in' }).waitFor();
     assert.deepEqual(failures, []);
-    console.log('Edge verified 15 public viewports, Tamil language persistence, quote preview, owner sign-in, draft recovery, cash bill, PDF download, analytics and sign-out.');
+    console.log('Edge verified 15 public viewports, Tamil language persistence, quote preview, owner sign-in, draft recovery, cash bill, PDF download, analytics, cash closing and sign-out.');
   } finally {
     await browser.close();
   }

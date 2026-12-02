@@ -1,5 +1,11 @@
 # Storefront and billing upgrade
 
+## Original invoice artwork
+
+- New PDFs embed the supplied 1076 × 1600 JPEG unchanged. The renderer covers the printed sample item so the invoice can show its actual items and payments. Invoice values and key headings remain searchable. A4 printing fits the design proportionally and the reference-size proof preserves its exact aspect ratio. Previously archived PDFs retain their original bytes.
+- The same-scale overlay measured 99.98% dark-pixel intersection over union in the fixed artwork, excluding fields populated by billing. The previous redraw measured 32.89% using the same method. The source resolution limits the sharpness of the fixed artwork.
+- Rendered and inspected seven flattened samples, including cash, credit, partial settlement, full settlement, Tamil text, and a 31-page invoice. PDF extraction confirmed headers, totals, and the absence of form fields. The focused renderer test confirmed that the original JPEG is embedded once and reused across pages. Run `node scripts/invoice-samples.cjs` to regenerate the synthetic proofs.
+
 ## Sales reporting, Tamil storefront, and SEO recovery
 
 - Added owner-only date presets, daily ledger trends, historical overdue balance, invoice-item sales and printable analytics. CSV item names are neutralized before spreadsheet import. Billing API checks reconciled billed sales, collections, expenses, and outstanding amounts with the daily report, including cash reversals and voids.
@@ -18,7 +24,7 @@
 - A fresh PostgreSQL check reached the configured production runtime and session pools with TLS required. Both rejected the saved passwords. Render and Supabase displayed sign-in screens. Production backup, migration, live SEO diagnosis, and promotion remain blocked.
 - Finalization, partial payments, settlement, reversal and void now store flattened PDF bytes and SHA-256 hashes in the same transaction as the ledger change. The owner can download each version from PDF History. Invoices issued before the migration can still be rendered from their ledger records. The archive holds versions from the first subsequent change onward.
 - Offline draft recovery keeps one optional AES-GCM encrypted copy in the current browser for up to 24 hours. The owner must sign in and enter the separate draft passphrase to recover it. The existing draft ID and version checks protect sync, and finalization still requires connectivity.
-- The isolated checkout suite, 15 backend tests, 10 billing API tests and mocked WhatsApp tests passed. Invoice PDF checks covered private access, published hashes, byte equality, unchanged originals after voiding, and flattened A4 output. Local credit-original, credit-paid, and cash-voided samples rendered and were visually checked. Exact overlay still needs the original image file.
+- The isolated checkout suite, 15 backend tests, 10 billing API tests and mocked WhatsApp tests passed. Invoice PDF checks covered private access, published hashes, byte equality, unchanged originals after voiding, and flattened A4 output. Local credit-original, credit-paid, and cash-voided samples rendered and were visually checked.
 - Edge passed 15 storefront viewport checks and the billing workflow, including tab closure, wrong-passphrase rejection, correct recovery, draft sync, ciphertext removal, finalization, and PDF download. Production builds for both apps passed.
 - The isolated PostgreSQL restore recovered 31 invoices, 37 cash movements, and 12 archived PDFs. All PDF hashes and ledger totals reconciled. RLS was enabled, browser roles had no read access, and the history trigger rejected an attempted update. The Git history scan found zero secrets.
 

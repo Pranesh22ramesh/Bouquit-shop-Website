@@ -7,7 +7,7 @@ const { finished } = require('node:stream/promises');
 const { invoicePdf } = require('../backend/src/services/invoicePdf');
 
 async function main() {
-  const output = join(tmpdir(), 'petals-final', 'pdf');
+  const output = process.argv[2] || join(tmpdir(), 'petals-final', 'pdf');
   await mkdir(output, { recursive: true });
   const basic = [
     { name: 'Flowers / Bouquet', description: 'Hand bouquet and ribbon', quantity: 2, rate: 37550, amount: 75100 },

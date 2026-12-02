@@ -1,6 +1,6 @@
 const PDFDocument = require('pdfkit');
 const { join } = require('node:path');
-const { begin, fixedFooter, fixedGrid, fixedHeader, position, reference, table } = require('./invoiceArtwork');
+const { begin, position, reference } = require('./invoiceArtwork');
 
 const assets = join(__dirname, '..', 'assets');
 const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 2 });
@@ -39,24 +39,16 @@ function invoicePdf(invoices, { original = false, paper = 'A4' } = {}) {
   const document = new PDFDocument({ autoFirstPage: false, size, margin: 0, info: { Title: 'Midhunya’s Petals invoices' } });
   document.registerFont('Invoice', join(assets, 'NotoSerif-Regular.ttf'));
   document.registerFont('InvoiceTamil', join(assets, 'NotoSerifTamil-Regular.ttf'));
-  document.registerFont('InvoiceScript', join(assets, 'KaushanScript-Regular.ttf'));
   const write = (text, options) => position(document, text, { font: bodyFont(text), ...options });
 
   function start(invoice, page) {
     begin(document);
-    fixedHeader(document);
-    fixedGrid(document);
     const number = [invoice.number, page > 1 ? 'Page ' + page : ''].filter(Boolean).join('  ·  ');
     write(number, { x: 126, y: 362, width: 505, size: 28 });
     write(date(invoice.billDate), { x: 761, y: 354, width: 251, size: 28, align: 'center' });
     const customer = [invoice.customerName, invoice.customerPhone].filter(Boolean).join('  ·  ');
     write(customer, { x: 137, y: 421, width: 871, size: 27 });
-    return table.headerEnd + 25;
-  }
-
-  function endPage() {
-    fixedFooter(document);
-    document.restore();
+    return reference.firstItemY;
   }
 
   for (const invoice of [invoices].flat()) {
@@ -69,7 +61,7 @@ function invoicePdf(invoices, { original = false, paper = 'A4' } = {}) {
       [...title, ...detail].forEach(({ text, size, baseline }, index) => {
         if (y + 37 > 1266) {
           write('Continued on next page', { x: 640, y: 1292, width: 355, size: 25, align: 'right' });
-          endPage();
+          document.restore();
           y = start(invoice, ++page);
         }
         write(text, { x: 90, y, width: columnWidth, size });
@@ -93,7 +85,7 @@ function invoicePdf(invoices, { original = false, paper = 'A4' } = {}) {
     if (invoice.dueDate && balance && (original || !invoice.voidedOn)) {
       write('Due: ' + date(invoice.dueDate), { x: 816, y: 1301, width: 180, size: 23, align: 'right' });
     }
-    endPage();
+    document.restore();
   }
   return document;
 }
